@@ -82,9 +82,14 @@ def query_counter(monkeypatch):
         monkeypatch.setattr(importlib.import_module(mod_name), attr, _counting, raising=False)
     return state
 
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="package", autouse=True)
 def _mock_sage_sfec():
-    """Active les mocks Sage + SFEC pour toute la session perf (0 reseau)."""
+    """Active les mocks Sage + SFEC pour les tests de ce package (0 reseau).
+
+    Portee `package` (et non `session`) : les patches sont retires des que le
+    dernier test de tests/perf est termine, sinon les tests unitaires executes
+    ensuite heritent des faux clients et echouent au hasard.
+    """
     from .mocks import sage as sage_mock
     from .mocks import sfec as sfec_mock
 

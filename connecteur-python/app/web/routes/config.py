@@ -519,6 +519,40 @@ def api_get_config():
     return jsonify(_redact_config(get_config()))
 
 
+@bp.route("/api/config/profile", methods=["GET"])
+@_login_required
+def api_config_profile():
+    """État du profil de schéma Sage : actif, profils, contrôles live."""
+    from app.integration.sage.profile_check import overview
+    try:
+        data = overview()
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"ok": False, "error": str(exc)[:300]}), 500
+    payload = {"ok": True}
+    payload.update(data)
+    return jsonify(payload)
+
+
+@bp.route("/api/config/profile", methods=["POST"])
+@_login_required
+def api_config_profile_select():
+    """Sélectionne le profil (`auto` ou un nom versionné)."""
+    from app.integration.sage.profiles import list_profiles, refresh_profiles
+
+    data = request.get_json(silent=True) or {}
+    target = str(data.get("profile") or "auto").strip() or "auto"
+    if target != "auto" and target not in list_profiles():
+        return jsonify({"ok": False,
+                        "error": "profil inconnu: {}".format(target)}), 400
+    cfg = get_config()
+    db = dict(cfg.get("db", {}))
+    db["profile"] = target
+    cfg["db"] = db
+    save_config(cfg)
+    refresh_profiles()
+    return jsonify({"ok": True, "profile": target})
+
+
 @bp.route("/api/config/db", methods=["POST"])
 @_login_required
 def api_config_db():

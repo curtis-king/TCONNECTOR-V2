@@ -7,3 +7,4 @@ waitress>=2.0
 qrcode[pil]>=8.0
 watchdog>=4.0
 pypdf>=4.0
+pyyaml>=6.0
