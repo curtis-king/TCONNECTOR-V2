@@ -51,7 +51,13 @@ from app.domain.pdf import (
     tirage_stamp,
 )
 from app.integration.sfec.client import SfecClient
+from app.integration.sfec.constraints import (
+    normalize_invoice as _normalize_constraint_invoice,
+    sfec_constraint_report,
+)
 from app.integration.sage.database import reset_sfec_monitor
+from app.integration.sage.queries.document_lines import fetch_doc_lines
+from app.integration.sage.queries.contacts import fetch_contact_by_code
 from app.sync.connectivity import get_status
 from app.sync.engine import (
     certify_single,
@@ -213,15 +219,22 @@ def invoices_page():
             type_badge_txt = "Avoir"
         else:
             type_badge_txt = "Achat" if inv_type == "purchase" else "Vente"
-        rows += "<tr><td>{}</td><td>{}</td><td>{}</td><td><span class='badge {}'>{}</span></td><td style='text-align:right'>{}</td><td><span class='badge {}'>{}</span></td><td><span class='badge {}'>{}</span></td><td><span class='badge {}'>{}</span></td><td>{}</td></tr>".format(
+        constraints_cell = "-"
+        if inv_type in ("sale", "avoir") and inv.get("numero"):
+            constraints_cell = (
+                "<button class='btn btn-sm btn-ghost' "
+                "onclick=\"sfecConstraints({})\">Contraintes SFEC</button>"
+            ).format(_esc(json.dumps(str(inv.get("numero")))))
+        rows += "<tr><td>{}</td><td>{}</td><td>{}</td><td><span class='badge {}'>{}</span></td><td style='text-align:right'>{}</td><td><span class='badge {}'>{}</span></td><td><span class='badge {}'>{}</span></td><td><span class='badge {}'>{}</span></td><td>{}</td><td>{}</td></tr>".format(
             _esc(inv.get("numero", "")), _esc(inv.get("date_facture", "")), _esc(inv.get("nom_tiers", "")),
             type_badge_cls, type_badge_txt,
-            _safe_amount(inv.get("montant_ttc", 0), 2), sb, _esc(s), val_cls, val_txt, sfb, _esc(sftxt), _esc(cert_num or "-")
+            _safe_amount(inv.get("montant_ttc", 0), 2), sb, _esc(s), val_cls, val_txt, sfb, _esc(sftxt), _esc(cert_num or "-"),
+            constraints_cell
         )
     sale_cls = "btn-primary" if inv_type == "sale" else ""
     purchase_cls = "btn-primary" if inv_type == "purchase" else ""
     avoir_cls = "btn-primary" if inv_type == "avoir" else ""
-    empty = '<tr><td colspan="9" style="text-align:center;color:#64748b">Aucune facture</td></tr>' if not rows else ""
+    empty = '<tr><td colspan="10" style="text-align:center;color:#64748b">Aucune facture</td></tr>' if not rows else ""
     return _page(render_template("dashboard/invoices.html",
         inv_type=inv_type, sale_cls=sale_cls, purchase_cls=purchase_cls, avoir_cls=avoir_cls,
         rows=rows, empty=empty, total=total, page=page, pages=pages,
@@ -359,13 +372,16 @@ def pending_page():
             "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td>"
             "<td style='text-align:right'>{}</td>"
             "<td><button class='btn btn-sm btn-success' "
-            "onclick=\"relancer({})\">Relancer</button></td></tr>"
+            "onclick=\"relancer({})\">Relancer</button> "
+            "<button class='btn btn-sm btn-ghost' "
+            "onclick=\"sfecConstraints({})\">Contraintes SFEC</button></td></tr>"
         ).format(
             _esc(numero),
             _esc(anomaly.get("date_facture", "")),
             _esc(anomaly.get("detected_at", "")),
             _esc(anomaly.get("motif", "")),
             montant_txt,
+            retry_arg,
             retry_arg,
         )
     anomaly_empty = (
@@ -440,6 +456,121 @@ def api_sfec_relancer():
     except Exception as exc:  # noqa: BLE001
         logger.error("Relance SFEC echouee pour %s: %s", numero, exc)
         return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@bp.route("/api/sfec/constraints", methods=["GET"])
+@_login_required
+def api_sfec_constraints():
+    """Diagnostic en lecture seule des contraintes SFEC d'une facture.
+
+    Aucun appel SFEC, aucune ecriture Sage ou SQLite : on reconstruit le
+    payload exact utilise par la certification, puis on rejoue les deux
+    validateurs (`validate_sfec_payload` / `check_sage_totals`).
+    """
+    numero = str(request.args.get("numero") or "").strip()
+    if not numero:
+        return jsonify({"error": "numero requis"}), 400
+
+    invoice = _find_invoice_for_constraints(numero)
+    if not invoice:
+        return jsonify({"error": "facture introuvable: {}".format(numero)}), 404
+
+    try:
+        report = sfec_constraint_report(invoice)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Diagnostic SFEC impossible pour %s", numero)
+        return jsonify({"error": "diagnostic impossible: {}".format(exc)}), 500
+
+    report["source"] = invoice.get("_constraint_source", "sqlite")
+    report["warnings"] = list(invoice.get("_constraint_warnings") or [])
+    report["lines_count"] = len(invoice.get("lignes") or [])
+    return jsonify(report)
+
+
+def _find_invoice_for_constraints(numero):
+    """Charge une facture sans ecrire : cache Sage (source certification), puis miroir."""
+    invoice = None
+    source = "cache"
+    for key in ("sales_invoices", "purchase_invoices"):
+        for cached in get_cache().get(key, []) or []:
+            if str(cached.get("numero") or "").strip() == numero:
+                invoice = dict(cached)
+                break
+        if invoice:
+            break
+    if not invoice:
+        source = "sqlite"
+        try:
+            invoice = invoice_engine.get_invoice_by_numero(numero)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Diagnostic SFEC: lecture SQLite impossible pour %s: %s",
+                           numero, exc)
+    if not invoice:
+        return None
+
+    invoice = _normalize_constraint_invoice(invoice)
+    invoice["_constraint_source"] = source
+    warnings = []
+
+    if not invoice.get("lignes"):
+        invoice["lignes"] = _constraint_lines(invoice, numero, warnings)
+
+    if not invoice.get("tiers_nom") and invoice.get("tiers_code"):
+        contact = _constraint_contact(invoice.get("tiers_code"), warnings)
+        if contact:
+            invoice["tiers_nom"] = contact.get("nom", "")
+            invoice["tiers_niu"] = contact.get("numero_fiscal", "")
+            invoice["tiers_adresse"] = contact.get("adresse", "")
+            invoice["tiers_telephone"] = contact.get("telephone", "")
+            invoice["tiers_email"] = contact.get("email", "")
+
+    if not invoice.get("tiers_nom"):
+        warnings.append(
+            "Nom du tiers introuvable : renseigner F_COMPTET.CT_Intitule "
+            "ou le cache Sage avant de relancer.")
+    invoice["_constraint_warnings"] = warnings
+    return invoice
+
+
+def _constraint_lines(invoice, numero, warnings):
+    """Lit les lignes Sage en lecture seule, sans jamais ecrire."""
+    sage_type = invoice.get("sage_type")
+    if sage_type in (None, ""):
+        warnings.append(
+            "Aucune ligne locale et aucun identifiant Sage : "
+            "le payload sera reconstruit depuis l'en-tete.")
+        return []
+    try:
+        domaine = int(invoice.get("sage_domaine") or 0)
+        type_doc = int(sage_type)
+    except (TypeError, ValueError):
+        warnings.append("Identifiants Sage invalides : lignes non lues.")
+        return []
+    piece = str(invoice.get("sage_piece") or numero)
+    try:
+        lines = fetch_doc_lines(domaine, type_doc, piece)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Diagnostic SFEC: lignes Sage illisibles pour %s: %s",
+                       numero, exc)
+        lines = []
+    if not lines:
+        warnings.append(
+            "Lignes Sage introuvables (domaine={}, type={}, piece={}) : "
+            "verifier la connexion Sage.".format(domaine, type_doc, piece))
+    return lines
+
+
+def _constraint_contact(code, warnings):
+    try:
+        contact = fetch_contact_by_code(code)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Diagnostic SFEC: tiers Sage illisible pour %s: %s",
+                       code, exc)
+        warnings.append("Tiers Sage illisible pour {} : {}".format(code, exc))
+        return {}
+    if not contact:
+        warnings.append("Tiers Sage absent pour {}.".format(code))
+    return contact or {}
 
 
 @bp.route("/certified", methods=["GET"])

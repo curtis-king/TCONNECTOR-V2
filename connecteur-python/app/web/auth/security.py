@@ -240,6 +240,9 @@ def _required_permission(path, method):
         return "dashboard.voir", None
     if p.startswith("/api/sync"):
         return "sage.sync", None
+    if p == "/api/sfec/constraints" and m == "GET":
+        # Diagnostic en lecture seule : consultable avec le droit factures.
+        return "factures.voir", None
     if p.startswith("/api/sfec"):
         return "sfec.certifier", None
 

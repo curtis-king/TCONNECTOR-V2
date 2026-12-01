@@ -199,3 +199,43 @@ textarea{resize:vertical;min-height:60px}
 .product-search-item:hover{background:#f8fafc}
 .product-search-item .ref{color:#4f46e5;font-weight:600;font-size:11px}
 .product-search-item .price{color:#10b981;font-weight:600;font-size:12px;margin-left:auto}
+
+/* ── Modale « Contraintes SFEC » ─────────────────────────────────────── */
+.alert-dialog.sfec-dialog{max-width:980px;max-height:92vh;display:flex;flex-direction:column}
+.sfec-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid #e2e8f0;background:#f8fafc}
+.sfec-title{font-size:16px;font-weight:700;color:#0f172a}
+.sfec-sub{font-size:12px;color:#64748b;margin-top:2px}
+.sfec-head .alert-x{border:0;background:transparent;font-size:22px;line-height:1;color:#64748b;cursor:pointer;padding:2px 6px;border-radius:6px}
+.sfec-head .alert-x:hover{background:#e2e8f0;color:#0f172a}
+.sfec-body{overflow:auto;padding:16px 18px;flex:1}
+.sfec-loading,.sfec-load-error{padding:24px;text-align:center;color:#64748b;font-size:13px}
+.sfec-load-error{color:#991b1b;background:#fef2f2;border-radius:8px}
+.sfec-summary{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.sfec-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:14px}
+.sfec-meta-item{background:#f8fafc;border:1px solid #eef2f7;border-radius:8px;padding:8px 10px;font-size:12px;display:flex;flex-direction:column;gap:2px}
+.sfec-meta-item span{color:#64748b;font-size:10px;text-transform:uppercase;letter-spacing:.5px;font-weight:600}
+.sfec-meta-item b{color:#1e293b;word-break:break-word}
+.sfec-warning,.sfec-blockers{border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:12px}
+.sfec-warning{border:1px solid #fcd34d;background:#fffbeb;color:#92400e}
+.sfec-blockers{border:1px solid #fca5a5;background:#fef2f2;color:#991b1b}
+.sfec-warning ul,.sfec-blockers ul{margin:6px 0 0 18px;line-height:1.5}
+.sfec-section{margin-bottom:16px}
+.sfec-section-title{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#4f46e5;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+.sfec-count{background:#f1f5f9;color:#64748b;border-radius:999px;padding:2px 8px;font-size:10px;letter-spacing:0;text-transform:none}
+.sfec-section-ok{font-size:12px;color:#166534;margin-bottom:6px}
+.sfec-table{font-size:12px;margin-bottom:4px}
+.sfec-table th{font-size:10px;padding:7px 8px}
+.sfec-table td{padding:7px 8px;vertical-align:top}
+.sfec-table .sfec-val{max-width:170px;word-break:break-word;white-space:pre-wrap;color:#475569}
+.sfec-table .sfec-msg{max-width:340px;word-break:break-word;color:#334155}
+.sfec-tr-ko td{background:#fff7f7}
+.sfec-tr-na td{color:#94a3b8}
+.sfec-okdetails{margin-top:6px}
+.sfec-okdetails summary{cursor:pointer;font-size:12px;color:#4f46e5;font-weight:600;padding:6px 0}
+.sfec-okdetails summary:hover{text-decoration:underline}
+.sfec-payload{margin-top:14px;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;background:#f8fafc}
+.sfec-payload summary{cursor:pointer;font-size:12px;font-weight:600;color:#475569}
+.sfec-payload pre{margin-top:8px;max-height:360px;overflow:auto;font-size:11px;line-height:1.45;color:#334155;white-space:pre-wrap;word-break:break-word}
+.sfec-foot{margin-top:12px;font-size:11px;color:#94a3b8;text-align:right}
+.sfec-actions{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid #e2e8f0;background:#f8fafc}
+@media(max-width:768px){.alert-dialog.sfec-dialog{max-height:96vh}.sfec-table .sfec-val,.sfec-table .sfec-msg{max-width:none}}

@@ -119,3 +119,206 @@ function switchTab(id){document.querySelectorAll(".tab-btn").forEach(function(b)
 function saveForm(formId, url, next){var f=document.getElementById(formId);var d=new FormData(f);var obj={};d.forEach(function(v,k){obj[k]=v});api("POST",url,obj).then(function(r){if(r.ok){showToast("Sauvegarde OK","ok");if(next)next()}else{showToast("Erreur: "+(r.error||"inconnue"),"err")}}).catch(function(e){showToast("Erreur reseau: "+e,"err")})}
 function toggleSidebar(){var s=document.querySelector(".sidebar");if(!s)return;var c=s.classList.toggle("collapsed");try{localStorage.setItem("tconn_sidebar",c?"1":"0")}catch(e){}}
 (function(){try{if(localStorage.getItem("tconn_sidebar")==="1"){var s=document.querySelector(".sidebar");if(s)s.classList.add("collapsed")}}catch(e){}})();
+
+/* ── Diagnostic des contraintes SFEC (lecture seule) ─────────────────── */
+var _sfecLastReport = null;
+var _sfecKeyHandler = null;
+
+function _sfecEsc(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function _sfecStatusMeta(status) {
+  if (status === "ko") return {cls: "badge-err", txt: "À corriger"};
+  if (status === "warn") return {cls: "badge-warn", txt: "Attention"};
+  if (status === "na") return {cls: "badge-info", txt: "Non applicable"};
+  return {cls: "badge-ok", txt: "Valide"};
+}
+
+function _sfecTable(checks) {
+  var html = '<table class="sfec-table"><thead><tr><th>Statut</th>'
+    + '<th>Champ</th><th>Valeur actuelle</th><th>Attendu</th>'
+    + '<th>Message</th></tr></thead><tbody>';
+  (checks || []).forEach(function (check) {
+    var meta = _sfecStatusMeta(check.status);
+    html += '<tr class="sfec-tr-' + _sfecEsc(check.status) + '">'
+      + '<td><span class="badge ' + meta.cls + '">' + meta.txt + '</span></td>'
+      + '<td>' + _sfecEsc(check.label) + '</td>'
+      + '<td class="sfec-val">' + _sfecEsc(check.actual) + '</td>'
+      + '<td class="sfec-val">' + _sfecEsc(check.expected) + '</td>'
+      + '<td class="sfec-msg">' + _sfecEsc(check.message) + '</td></tr>';
+  });
+  return html + '</tbody></table>';
+}
+
+function _sfecSection(section) {
+  var ko = [], rest = [];
+  (section.checks || []).forEach(function (check) {
+    if (check.status === "ko") ko.push(check); else rest.push(check);
+  });
+  var html = '<div class="sfec-section"><div class="sfec-section-title">'
+    + _sfecEsc(section.label)
+    + ' <span class="sfec-count">' + ko.length + ' échec(s)</span></div>';
+  if (ko.length) html += _sfecTable(ko);
+  else html += '<p class="sfec-section-ok">Aucun champ en échec.</p>';
+  if (rest.length) {
+    html += '<details class="sfec-okdetails"><summary>'
+      + rest.length + ' champ(s) validé(s) ou non applicable(s)</summary>'
+      + _sfecTable(rest) + '</details>';
+  }
+  return html + '</div>';
+}
+
+function _sfecMeta(facture) {
+  var f = facture || {};
+  function cell(label, value) {
+    return '<div class="sfec-meta-item"><span>' + _sfecEsc(label)
+      + '</span><b>' + _sfecEsc(value == null || value === "" ? "-" : value)
+      + '</b></div>';
+  }
+  return '<div class="sfec-meta">'
+    + cell("Numéro", f.numero) + cell("Type", f.type_doc)
+    + cell("Tiers", (f.tiers_code ? f.tiers_code + " · " : "") + (f.tiers_nom || ""))
+    + cell("Date", f.date_facture) + cell("HT Sage", f.montant_ht)
+    + cell("TVA Sage", f.montant_tva) + cell("TTC Sage", f.montant_ttc)
+    + cell("Pièce Sage", f.sage_piece) + '</div>';
+}
+
+function _sfecRender(report) {
+  var root = document.getElementById("sfec-constraints-root");
+  if (!root) return;
+  _sfecLastReport = report;
+  var body = root.querySelector(".sfec-body");
+  var global = report.global_status === "ok"
+    ? {cls: "badge-ok", txt: "Aucun blocage"}
+    : {cls: "badge-err", txt: "Certification bloquée"};
+  var summary = report.summary || {};
+  var html = '<div class="sfec-summary">'
+    + '<span class="badge ' + global.cls + '">' + global.txt + '</span>'
+    + '<span class="badge badge-ok">' + (summary.ok || 0) + ' valides</span>'
+    + '<span class="badge badge-err">' + (summary.ko || 0) + ' en échec</span>'
+    + '<span class="badge badge-info">' + (summary.na || 0) + ' non applicables</span>'
+    + '</div>' + _sfecMeta(report.facture);
+
+  if (report.warnings && report.warnings.length) {
+    html += '<div class="sfec-warning"><b>Lecture incomplète</b><ul>';
+    report.warnings.forEach(function (w) {
+      html += '<li>' + _sfecEsc(w) + '</li>';
+    });
+    html += '</ul></div>';
+  }
+
+  if (report.errors && report.errors.length) {
+    html += '<div class="sfec-blockers"><div class="sfec-section-title">'
+      + 'Messages bloquants (' + report.errors.length + ')</div><ul>';
+    report.errors.forEach(function (err) {
+      html += '<li>' + _sfecEsc(err) + '</li>';
+    });
+    html += '</ul></div>';
+  }
+
+  (report.sections || []).forEach(function (section) {
+    html += _sfecSection(section);
+  });
+
+  if (report.payload) {
+    html += '<details class="sfec-payload"><summary>Payload SFEC brut '
+      + '(envoyé tel quel à l\'API)</summary><pre>'
+      + _sfecEsc(JSON.stringify(report.payload, null, 2))
+      + '</pre></details>';
+  }
+
+  var foot = [];
+  if (report.source) foot.push("source: " + report.source);
+  if (report.lines_count != null) foot.push(report.lines_count + " ligne(s)");
+  if (foot.length) html += '<div class="sfec-foot">' + _sfecEsc(foot.join(" · ")) + '</div>';
+
+  body.innerHTML = html;
+}
+
+function _sfecClose() {
+  var root = document.getElementById("sfec-constraints-root");
+  if (_sfecKeyHandler) {
+    document.removeEventListener("keydown", _sfecKeyHandler);
+    _sfecKeyHandler = null;
+  }
+  if (!root) return;
+  var overlay = root.querySelector(".alert-overlay");
+  if (overlay) overlay.classList.add("alert-out");
+  setTimeout(function () { if (root.parentNode) root.parentNode.removeChild(root); }, 200);
+}
+
+function _sfecCopy() {
+  if (!_sfecLastReport) return;
+  var text = JSON.stringify(_sfecLastReport, null, 2);
+  function done(ok) {
+    showToast(ok ? "Rapport copié" : "Copie impossible", ok ? "ok" : "err");
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function () { done(true); },
+      function () { done(false); });
+    return;
+  }
+  var area = document.createElement("textarea");
+  area.value = text;
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  try { done(document.execCommand("copy")); } catch (e) { done(false); }
+  document.body.removeChild(area);
+}
+
+function sfecConstraints(numero) {
+  if (!numero) return;
+  var root = document.getElementById("sfec-constraints-root");
+  if (root && root.parentNode) root.parentNode.removeChild(root);
+  root = document.createElement("div");
+  root.id = "sfec-constraints-root";
+  document.body.appendChild(root);
+  root.innerHTML = '<div class="alert-overlay" id="sfc-overlay">'
+    + '<div class="alert-dialog sfec-dialog" role="dialog" aria-modal="true">'
+    + '<div class="sfec-head"><div><div class="sfec-title">Contraintes SFEC</div>'
+    + '<div class="sfec-sub">' + _sfecEsc(numero) + ' · lecture seule</div></div>'
+    + '<button class="alert-x" id="sfc-close" aria-label="Fermer">×</button></div>'
+    + '<div class="sfec-body"><div class="sfec-loading">Analyse en cours…</div></div>'
+    + '<div class="sfec-actions"><button class="btn btn-sm btn-ghost" id="sfc-copy">Copier le rapport</button>'
+    + '<button class="btn btn-sm" id="sfc-ok">Fermer</button></div>'
+    + '</div></div>';
+  var overlay = root.querySelector("#sfc-overlay");
+  root.querySelector("#sfc-close").onclick = _sfecClose;
+  root.querySelector("#sfc-ok").onclick = _sfecClose;
+  root.querySelector("#sfc-copy").onclick = _sfecCopy;
+  overlay.addEventListener("click", function (event) {
+    if (event.target === overlay) _sfecClose();
+  });
+  if (_sfecKeyHandler) document.removeEventListener("keydown", _sfecKeyHandler);
+  _sfecKeyHandler = function (event) {
+    if (event.key === "Escape") _sfecClose();
+  };
+  document.addEventListener("keydown", _sfecKeyHandler);
+
+  api("GET", "/api/sfec/constraints?numero=" + encodeURIComponent(numero))
+    .then(function (data) {
+      if (!data || data.error) {
+        var body = root.querySelector(".sfec-body");
+        if (body) {
+          body.innerHTML = '<div class="sfec-load-error">'
+            + _sfecEsc((data && data.error) || "diagnostic indisponible")
+            + '</div>';
+        }
+        return;
+      }
+      _sfecRender(data);
+    })
+    .catch(function (err) {
+      var body = root.querySelector(".sfec-body");
+      if (body) {
+        body.innerHTML = '<div class="sfec-load-error">Erreur réseau : '
+          + _sfecEsc(err) + '</div>';
+      }
+    });
+}
+

@@ -59,7 +59,8 @@ showToast(d.queued ? (d.message || "Statut remis a vide") : "Relance effectuee",
 setTimeout(function(){ location.reload(); }, 1500);
 } else {
 showToast("Erreur: "+(d.error || "relance impossible"),"err");
+sfecConstraints(numero);
 }
-}).catch(function(e){showToast("Erreur relance: "+e,"err")});
+}).catch(function(e){showToast("Erreur relance: "+e,"err");sfecConstraints(numero)});
 }
 </script>

@@ -7,7 +7,7 @@
 <button class="btn btn-sm btn-primary" onclick="syncNow()" style="margin-left:8px">Sync</button>
 </div>
 <table><thead><tr><th>Numero</th><th>Date</th><th>Tiers</th><th>Type</th>
-<th style="text-align:right">Montant TTC</th><th>Statut</th><th>Valide</th><th>SFEC</th><th>N Certif</th></tr></thead>
+<th style="text-align:right">Montant TTC</th><th>Statut</th><th>Valide</th><th>SFEC</th><th>N Certif</th><th>Action</th></tr></thead>
 <tbody>{{ rows | safe }}{{ empty | safe }}</tbody></table>
 {% if total > 100 %}
 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
