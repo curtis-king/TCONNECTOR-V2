@@ -362,7 +362,10 @@ def read_invoices_from_sage(sage_pull_days=None, force_all=False):
                     ('CT_Num','CT_Intitule','CT_NIU','CT_Identifiant','CT_Telephone',
                      'CT_Adresse','CT_Ville','CT_Pays','CT_CodePostal','CT_EMail')
             """)
-            ct_cols = {row[0] for row in cur.fetchall()}
+            # INFORMATION_SCHEMA renvoie les noms en casse mixte (CT_Intitule) :
+            # on compare en majuscules des deux cotes, sinon aucune colonne n'est
+            # reconnue et tiers_nom reste vide.
+            ct_cols = {str(row[0]).upper() for row in cur.fetchall()}
 
             def _ct(expr_col, fallback="''"):
                 # expr_col: nom de colonne F_COMPTET attendu
@@ -370,7 +373,7 @@ def read_invoices_from_sage(sage_pull_days=None, force_all=False):
                     return f"ISNULL(c.{expr_col}, '')"
                 return fallback
 
-            join_tiers = "LEFT JOIN F_COMPTET c ON d.DO_Tiers = c.CT_Num" if "CT_Num" in ct_cols else ""
+            join_tiers = "LEFT JOIN F_COMPTET c ON d.DO_Tiers = c.CT_Num" if "CT_NUM" in ct_cols else ""
 
             # Fenetre glissante : le pull automatique ne relit que les
             # factures recentes. force_all=True (sync complete manuelle)

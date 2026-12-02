@@ -45,6 +45,17 @@ def _config_bool(value):
     return bool(value)
 
 
+def auto_certify_enabled(cfg=None):
+    """True si la certification SFEC automatique est active (defaut : oui).
+
+    Desactivee (`sfec.auto_certify = false`), le connecteur ne certifie plus rien tout seul :
+    les factures se certifient a la demande, par selection, depuis /pending et /billing.
+    """
+    sfec = cfg if isinstance(cfg, dict) else get_sfec_config()
+    value = (sfec or {}).get("auto_certify")
+    return True if value is None else _config_bool(value)
+
+
 def get_sfec_credentials(cfg=None):
     """Retourne l'URL et la cle de l'environnement SFEC actif.
 
@@ -111,6 +122,8 @@ def _defaults():
             "base_url": SFEC_DEFAULT_BASE_URL,
             "sandbox_url": SFEC_DEFAULT_SANDBOX_URL,
             "use_sandbox": True,
+            "auto_certify": True,
+            "accounting_anchor": False,
             "certify_status": "A COMPTABILISER",
             "counter_customer_codes": ["CLI-CPT"],
             "counter_name_keywords": ["COMPTOIR", "COMPTANT"],

@@ -29,6 +29,7 @@
     "sandbox_url": "https://sandbox.api.sfec.gouv.cg",
     "use_sandbox": true,
     "certify_status": "A COMPTABILISER",
+    "accounting_anchor": false,
     "counter_customer_codes": ["CLI-CPT"],
     "counter_name_keywords": ["COMPTOIR", "COMPTANT"],
     "timeout": 30,

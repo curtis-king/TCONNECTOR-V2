@@ -133,3 +133,154 @@ signale le champ `amount_due` et la valeur attendue.
 | Vérification des remises | à faire |
 | Arbitrage TVA (45 factures) | **en attente** |
 | Relance des 124 | après corrections |
+
+---
+
+## 8. Mise à jour du 2026-12-01 — analyse comptable (lecture seule)
+
+> Analyse faite sans appel SFEC et sans écriture Sage/SQLite. Source de
+> vérité utilisée : `F_ECRITUREC` (comptabilité), recoupée avec
+> `F_DOCENTETE` / `F_DOCLIGNE`.
+
+### 8.1 Verdict sur la facture 230636
+
+| Élément | Valeur |
+|---|---|
+| En-tête `DO_TotalHT` | 1 218 368 |
+| Lignes article | 1 207 500 HT, `DL_Taxe1 = 9`, `DL_CodeTaxe1 = CAD1` |
+| Ligne `CAD` | 10 868 HT, 0 % |
+| Comptabilité | 411 débit 1 218 368 = 706160 1 207 500 + 70627 10 868 |
+| TVA / centime comptabilisés | **aucun** (pas de 443, pas de 446) |
+
+Conclusion : la facture est **exonérée**. Le taux de ligne `9 %` est un
+artefact de paramétrage Sage (`F_TAXE.CAD1.TA_Taux = 9`) qui n'a jamais été
+comptabilisé. La ligne `CAD` est du **revenu** (compte 70627), pas une taxe.
+
+- `9 % → VAT_NORMAL` est **rejeté** : le payload produirait 1 332 477 FCFA
+  (HT + 9 % + centime) au lieu de 1 218 368.
+- `9 % → EXEMPT` donne le bon total **pour cette facture** : 9 lignes à 0 %,
+  sous-total 1 218 368, total 1 218 368.
+- Mais ce mapping **ne doit pas être appliqué globalement** : 30 factures du
+  lot sont réellement taxables à 18 %, et 3 portent une taxe non-TVA à 9 %.
+
+**Décision de plan** : ne pas modifier `classify_line_rate(9)` globalement.
+Le taux SFEC doit être déduit de la comptabilité, pas du code de ligne Sage.
+
+### 8.2 Classification réelle des 124 `A_SURVEILLER`
+
+Pour chaque facture : `ttc = 411 débit`, `ht = 70x crédit`,
+`tva = 443 crédit`, `centime = 446 crédit` (446000 + 446010), en excluant
+les écritures de paiement (compte 521). Contrôle :
+`ttc = ht + tva + centime ± 1 FCFA`.
+
+| Groupe | Nb | Signature comptable | Traitement SFEC proposé |
+|---|---:|---|---|
+| **A — exonéré** | 64 | `411 = 70x`, `443 = 446 = 0` | articles à 0 %, total = `70x` |
+| **B — TVA 18 %** | 30 | `411 = 70x + 443 (18 %) + 446 (0,9 %)` | articles à 18 %, TVA = 443, centime = 446 |
+| **C — taxe non-TVA** | 21 | `411 = 70x + 446`, `443 = 0` | articles à 0 %, taxe = 446 (0,9 % ou 9 %) |
+| **D — sans comptabilité** | 7 | aucune écriture | repli lignes, arbitrage requis |
+| **E — incohérent** | 2 | `411 ≠ 70x + taxes` | arbitrage comptable requis |
+
+Détail des sous-groupes :
+
+- **A** : 45 `sans_taxe` + 14 `TX18` + 5 `CAD1`. Les 19 factures `TX18`/`CAD1`
+  ont une taxe de ligne que la comptabilité n'a pas retenue.
+- **B** : 21 `sans_taxe` (TVA présente uniquement en comptabilité) +
+  7 `TX18` + 2 `CAD1`.
+- **C** : 18 à 0,9 % + 3 à 9 % (`102306113`, `102408350`, `112408350`).
+- **D** : `100260740`, `2310316`, `231211`, `240547`, `2502401A`,
+  `2507359`, `2508333`.
+- **E** : `100231124` (446 sur-comptabilisé de 3 403) et `220904`
+  (411 seul, sans produit ni taxe).
+
+### 8.3 Causes racines confirmées
+
+1. **En-tête Sage à 0** : tous les documents de vente FOMICO ont
+   `DO_Taxe1..3 = 0`, donc le miroir calcule `montant_ttc = montant_ht`.
+   Ce n'est pas la vérité : la comptabilité et/ou `DL_MontantTTC` portent la
+   TVA.
+2. **Codes de ligne non fiables** : `TX18` et `CAD1` ont `TA_Taux = 0` et `9`
+   dans `F_TAXE` ; le taux réel varie selon la facture. `CAD1` peut être :
+   - une TVA réelle à 18 % (comptabilisée en 443) ;
+   - un centime à 0,9 % (446) ;
+   - une taxe à 9 % (446010) ;
+   - un artefact ignoré (aucune taxe comptabilisée).
+3. **Lignes pseudo-taxes** : certains documents portent des lignes article
+   `TVA` et `CAD`. Elles sont parfois du revenu (70627) et parfois des taxes
+   (443/446). La seule distinction fiable est comptable.
+4. **Miroir `montant_ttc` faux** : `check_sage_totals` compare le payload à
+   cette valeur fausse, ce qui bloque à tort des payloads corrects (groupe B)
+   ou masque des payloads faux (groupe A).
+5. **Régression nom du tiers** : `read_invoices_from_sage` teste
+   `expr_col.upper() in ct_cols` alors que `ct_cols` contient les noms de
+   colonnes en casse mixte (`CT_Intitule`). Résultat : `tiers_nom = ''` pour
+   les 486 factures. Correctif : normaliser `ct_cols` en majuscules.
+6. **Lignes à 0** : 93 factures ont au moins une ligne à 0 (75 certificats
+   d'origine, 12 lignes vides, 2 transports, 1 emballage). Elles sont
+   légitimes mais refusées par `unit_price >= 1`.
+
+### 8.4 Algorithme de correction proposé
+
+1. **Lire la comptabilité** (nouveau module lecture seule) :
+   `ttc = 411 débit`, `ht = 70x crédit`, `tva = 443 crédit`,
+   `centime = 446 crédit`, `payé = 411 crédit des écritures de paiement`.
+2. **Contrôler** `ttc = ht + tva + centime ± 1`. Sinon → groupe E.
+3. **Construire les items** :
+   - si `somme(lignes) = ht` → toutes les lignes (y compris `CAD`/`TVA`
+     lorsqu'ils sont du revenu) ;
+   - sinon → exclure les lignes `TVA`/`CAD`/`CENTIMES` ;
+   - si `somme > ht` → remise globale de l'écart ;
+   - si `somme < ht` → anomalie, ne pas certifier.
+4. **Taux** : `0` si `tva = 0` ; sinon `18` (ou taux implicite
+   `tva / ht`). Ne jamais utiliser le `9` de `CAD1` comme taux SFEC.
+5. **Taxes** : `TVA = tva`, `additional_cent_tax = centime` pour 0,9 % ;
+   pour les 3 factures à 9 %, arbitrage `additional_taxes` (code à valider).
+6. **Totaux** : `total_amount = ttc`, `amount_due = ttc - payé`.
+7. **Repli** sans comptabilité : lignes + `DL_MontantTTC`, avec drapeau
+   « à arbitrer » ; ne pas certifier automatiquement.
+
+### 8.5 Plan d'implémentation (à valider)
+
+| Étape | Contenu | Écriture |
+|---|---|---|
+| 1 | Corriger `_ct` (casse `CT_Intitule`) et couvrir par un test | code |
+| 2 | Ajouter le lecteur comptable lecture seule + tests unitaires | code |
+| 3 | Ancrer le payload SFEC sur la comptabilité, derrière un flag | code |
+| 4 | Exclure les lignes gratuites des items, signaler les autres lignes à 0 | code |
+| 5 | Rapport de dry-run sur les 124 : attendu vs payload vs comptabilité | lecture |
+| 6 | Backfill du miroir `montant_ttc` / `montant_restant` (dry-run puis apply, sauvegarde) | SQLite |
+| 7 | Certification par lots : A (64), B (30), C0,9 % (18) | SFEC sandbox puis prod |
+| 8 | Audit des 380 `CERTIFIE` pour le même défaut de TTC | lecture |
+
+### 8.6 Décisions ouvertes
+
+1. La comptabilité (`411` / `70x` / `443` / `446`) est-elle la source de
+   vérité officielle pour le payload SFEC ? **Recommandé : oui.**
+2. Les 3 factures à 9 % (`102306113`, `102408350`, `112408350`) : taxe
+   supplémentaire `additional_taxes` (quel code SFEC ?) ou centime ?
+3. Les 7 factures sans comptabilité : certifier depuis les lignes ou attendre
+   la comptabilisation ?
+4. Les 2 factures incohérentes : corriger la comptabilité avant toute
+   certification ?
+5. Le backfill du miroir porte-t-il sur les 124 ou sur les 486 ?
+   **Recommandé : les 486, en dry-run d'abord.**
+6. L'audit des 380 `CERTIFIE` est-il lancé maintenant ou après les 124 ?
+
+## 9. Solution détaillée (2026-12-02)
+
+La règle métier validée (clients exonérés de TVA mais redevables du centime sur
+le HT), la vérification du 9 % dans le droit congolais (Constitution, CGI,
+LF 2026, configuration SFEC, `F_TAXE`), le mapping payload par groupe, l'état
+de l'implémentation et le plan de déploiement sont dans
+`2026-12-02-solution-remediation-124-a-surveiller.md`.
+
+Résumé du dry-run du 2026-12-02 sur les 124 : 18 `prete`, 89 `a_revoir`
+(lignes à 0 retirées), 0 `erreur`, 17 `bloquee` (3 × 9 %, 3 écarts de lignes,
+2 A, 7 D, 2 E).
+
+Décisions du 2026-12-02 : le centime des exonérés est confirmé à 0,9 % du HT ;
+les 9 % sont des **taxes additionnelles** (décision client) et non le centime.
+La configuration SFEC live ne contient aucun code à 9 % : les 3 factures
+(`102306113`, `102408350`, `112408350`) restent bloquées jusqu'à l'obtention
+d'un code SFEC à 9 % (ou d'un texte justificatif). `230636` et `102306113`
+doivent être reclassés de `70627` vers `446010` avant certification.

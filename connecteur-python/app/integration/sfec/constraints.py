@@ -12,6 +12,7 @@ Aucun appel SFEC n'est effectue et aucune donnee n'est ecrite.
 import re
 
 from app.config.manager import get_config
+from app.domain import accounting_anchor
 from app.integration.sfec.endpoints import (
     check_sage_totals,
     sqlite_invoice_to_sfec,
@@ -22,6 +23,7 @@ SECTION_LABELS = {
     "invoice": "Facture",
     "recipient": "Destinataire",
     "items": "Lignes",
+    "review": "A revoir par le comptable",
     "totals": "Totaux",
     "sage": "Controles Sage",
     "credit_note": "Avoir",
@@ -29,7 +31,7 @@ SECTION_LABELS = {
 }
 
 SECTION_ORDER = (
-    "invoice", "recipient", "items", "totals", "sage", "credit_note", "other",
+    "invoice", "recipient", "items", "review", "totals", "sage", "credit_note", "other",
 )
 
 STATUS_ORDER = {"ko": 0, "warn": 1, "ok": 2, "na": 3}
@@ -449,6 +451,18 @@ def sfec_constraint_report(invoice, payload=None, include_payload=True):
             "line": rule.get("line"),
         })
 
+    # Lignes a 0 retirees par l'ancrage comptable : signalement non bloquant (« Attention »).
+    for item in accounting_anchor.review_items(accounting_anchor.anchor(invoice)):
+        sections.setdefault("review", []).append({
+            "field": "review.line.{}".format(item["line"]),
+            "label": "Ligne {}{}".format(item["line"], " - " + item["label"] if item["label"] else ""),
+            "status": "warn",
+            "message": item["message"],
+            "actual": item["code"],
+            "expected": "A confirmer par le comptable",
+            "messages": [item["message"]],
+        })
+
     for message in unmatched:
         sections.setdefault("other", []).append({
             "field": "autre",
@@ -496,7 +510,7 @@ def sfec_constraint_report(invoice, payload=None, include_payload=True):
             "sage_type": _json_safe(invoice.get("sage_type")),
             "sage_piece": _text(invoice.get("sage_piece")),
         },
-        "global_status": "ko" if errors else "ok",
+        "global_status": "ko" if errors else ("warn" if summary.get("warn") else "ok"),
         "summary": summary,
         "error_count": len(errors),
         "errors": list(errors),

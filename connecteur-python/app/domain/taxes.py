@@ -233,8 +233,11 @@ def _merge_records(line_records):
 
 
 def compute_tax_breakdown(invoice, line_records, config=None, currency="XAF",
-                           cent_rate=None):
+                           cent_rate=None, forced_centime=None, forced_vat=None):
     """Ventile les taxes d'une facture.
+
+    `forced_centime` : centime impose (ex. valeur comptabilisee en 446) ; sinon 5 % de la TVA.
+    `forced_vat` : TVA imposee (ex. 443) quand toutes les lignes ont le meme taux.
 
     `line_records` : liste de dicts `{"net": float, "rate": float,
     "kind": str, "line": dict}` (une entree par ligne d'article).
@@ -297,6 +300,8 @@ def compute_tax_breakdown(invoice, line_records, config=None, currency="XAF",
     for rate, indexes in groups.items():
         base = sum(records[idx]["net"] for idx in indexes)
         group_total = round_amount(base * rate / 100.0, decimals)
+        if forced_vat is not None and len(groups) == 1:
+            group_total = round_amount(abs(safe_float(forced_vat)), decimals)
         allocated = allocate_amount(
             group_total, [records[idx]["net"] for idx in indexes], decimals)
         for idx, amount in zip(indexes, allocated):
@@ -317,6 +322,8 @@ def compute_tax_breakdown(invoice, line_records, config=None, currency="XAF",
 
     # -- Centime additionnel = 5 % de la TVA collectee ----------------------
     additional_cent_tax = round_amount(total_vat * cent_rate / 100.0, decimals)
+    if forced_centime is not None:
+        additional_cent_tax = round_amount(abs(safe_float(forced_centime)), decimals)
 
     # -- Controle : les lignes de taxe confirme-elles la ventilation ? ------
     centime_from_lines = 0.0

@@ -17,6 +17,7 @@ from app.domain.taxes import (
     round_amount,
     snap_rate,
 )
+from app.domain import accounting_anchor
 from app.integration.sfec.client import SfecClient
 from app.storage.db import cent_tax_rate
 
@@ -378,6 +379,13 @@ def check_sage_totals(invoice, payload, tolerance=None):
     if tolerance is None:
         tolerance = _safe_float(cfg.get("ttc_sage_tolerance"), 1.0)
 
+    # Ancrage comptable : le TTC de reference est celui de la comptabilite, et une
+    # facture a arbitrer (groupes D/E, taxe inconnue...) n'est jamais certifiee.
+    invoice = accounting_anchor.anchor(invoice)
+    anchor_blockers = accounting_anchor.blockers(invoice)
+    if anchor_blockers:
+        return anchor_blockers
+
     sage_ttc = _safe_float(invoice.get("montant_ttc"), None)
     if sage_ttc is None or sage_ttc <= 0:
         return []
@@ -408,6 +416,8 @@ def check_sage_totals(invoice, payload, tolerance=None):
 
 
 def db_invoice_to_sfec(invoice):
+    # Ancrage comptable (drapeau sfec.accounting_anchor, desactive par defaut)
+    invoice = accounting_anchor.anchor(invoice)
     company = get_company_config()
     sfec_cfg = get_config().get("sfec", {})
     lignes = invoice.get("lignes") or []
@@ -541,6 +551,8 @@ def db_invoice_to_sfec(invoice):
         config=_validation_config(),
         currency=devise,
         cent_rate=cent_tax_rate(),
+        forced_centime=invoice.get("anchor_centime"),
+        forced_vat=invoice.get("anchor_tva"),
     )
     for message in breakdown.get("errors") or []:
         logger.warning("Ventilation fiscale impossible (%s): %s",
@@ -1287,6 +1299,9 @@ def sqlite_invoice_to_sfec(invoice):
         "original_sfec_invoice_number": invoice.get("original_sfec_invoice_number", ""),
         "credit_note_on_account": invoice.get("credit_note_on_account", 0),
         "payment_date": invoice.get("payment_date", ""),
+        # Origine de la facture pour l'ancrage comptable uniquement : ne pas utiliser
+        # la cle `source`, qui change l'arrondi des taxes (voir taxes.tax_decimals).
+        "accounting_origin": invoice.get("source", ""),
     }
     if is_credit_note and _as_bool(adapted.get("credit_note_on_account")):
         adapted["reference_invoice_id"] = (
