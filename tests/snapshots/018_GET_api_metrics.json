@@ -1,0 +1,13 @@
+{
+  "file": "018_GET_api_metrics.json",
+  "endpoint": "sync_api.api_metrics",
+  "methods": [
+    "GET"
+  ],
+  "path": "/api/metrics",
+  "status_code": 200,
+  "content_type": "application/json",
+  "encoding": "text",
+  "body": "{\"certified_count\":0,\"contacts\":0,\"db_connected\":false,\"error_count\":0,\"internet_status\":{\"last_check\":\"2026-09-16T18:59:45.792137\",\"last_offline\":null,\"last_online\":\"2026-09-16T17:59:45.792148Z\",\"offline_duration_seconds\":null,\"online\":true,\"status\":\"ONLINE\"},\"last_error\":null,\"last_sync_at\":null,\"ledger_accounts\":0,\"purchase_invoices\":0,\"retry_queue_count\":0,\"sales_invoices\":0,\"sync_count\":0,\"tax_rates\":0}\n",
+  "sha256": "2dafe9f421959c2da00860e963704cda573a5d3fa83b7d21abbc90fc4da221c9"
+}

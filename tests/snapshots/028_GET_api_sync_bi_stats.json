@@ -1,0 +1,13 @@
+{
+  "file": "028_GET_api_sync_bi_stats.json",
+  "endpoint": "sync_api.api_sync_bi_stats",
+  "methods": [
+    "GET"
+  ],
+  "path": "/api/sync/bi/stats",
+  "status_code": 200,
+  "content_type": "application/json",
+  "encoding": "text",
+  "body": "{\"conflicts\":0,\"errors\":0,\"finished_at\":null,\"last_error\":null,\"last_result\":null,\"last_sync\":null,\"mode\":\"\",\"pulled\":0,\"pushed\":0,\"running\":false,\"started_at\":null}\n",
+  "sha256": "7e5b9558da789e16822844ec0b6361bed41db4c1c20a61aa9d1d593fb870ae85"
+}

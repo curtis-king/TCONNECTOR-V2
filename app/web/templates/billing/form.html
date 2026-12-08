@@ -1,0 +1,393 @@
+<div class="page-header">
+  <div>
+    <div class="breadcrumb">
+      <a href="/billing">Facturation</a> / {{ title }}
+    </div>
+    <h1>{{ title }}</h1>
+  </div>
+  <div>
+    <a href="/billing" class="btn btn-sm btn-primary">Retour</a>
+  </div>
+</div>
+
+<form id="form-invoice">
+  <div class="invoice-layout">
+    <div class="invoice-main">
+      <!-- Invoice Header -->
+      <div class="invoice-header-card">
+        <div class="section-title">Informations facture</div>
+        <div class="invoice-meta">
+          <div>
+            <label>Type document</label
+            ><select name="type_doc" id="type_doc" onchange="onTypeDocChange()">
+              <option value="vente" {{ d_vente }}>Facture de vente</option>
+              <option value="avoir" {{ d_avoir }}>Facture d'avoir</option>
+            </select>
+          </div>
+          <div>
+            <label>Mode de paiement</label
+            ><select name="payment_method">
+              <option value="bank_transfer" {{ p_bank }}>Virement</option>
+              <option value="cash" {{ p_cash }}>Especes</option>
+              <option value="card" {{ p_card }}>Carte</option>
+              <option value="mobile_money" {{ p_mobile }}>Mobile Money</option>
+              <option value="cheque" {{ p_cheque }}>Cheque</option>
+            </select>
+          </div>
+          <div>
+            <label>Devise</label
+            ><select name="devise">
+              <option value="XAF" {{ dev_xaf }}>XAF</option>
+              <option value="USD" {{ dev_usd }}>USD</option>
+              <option value="EUR" {{ dev_eur }}>EUR</option>
+            </select>
+          </div>
+          <div id="ref-invoice-field" style="display: none">
+            <label>Facture d'origine (avoir)</label>
+            <select name="reference_invoice_id" id="reference_invoice_id">
+              <option value="">-- Choisir --</option>
+            </select>
+          </div>
+          <div id="on-account-field" style="display: none">
+            <label>Avoir sur compte</label>
+            <label style="display:flex;align-items:center;gap:8px;font-weight:normal">
+              <input type="checkbox" name="credit_note_on_account" id="credit_note_on_account" {{ cn_on_account_checked }} />
+              Sans facture d'origine
+            </label>
+          </div>
+          <div>
+            <label>Numero</label
+            ><input
+              type="text"
+              name="numero"
+              value="{{ numero | safe }}"
+              {{
+              readonly
+              }}
+            />
+          </div>
+          <div>
+            <label>Date facture</label
+            ><input
+              type="date"
+              name="date_facture"
+              value="{{ date_facture | safe }}"
+            />
+          </div>
+          <div>
+            <label>Echeance</label
+            ><input
+              type="date"
+              name="date_echeance"
+              value="{{ date_echeance | safe }}"
+            />
+          </div>
+          <div>
+            <label>Reference</label
+            ><input
+              type="text"
+              name="reference"
+              value="{{ reference | safe }}"
+            />
+          </div>
+          <div>
+            <label>Statut</label
+            ><select name="statut">
+              <option value="brouillon" {{ s_brouillon }}>Brouillon</option>
+              <option value="valide" {{ s_valide }}>Valide</option>
+              <option value="a_comptabiliser" {{ s_acompt }}>
+                A comptabiliser
+              </option>
+              <option value="a_comptabilise" {{ s_acomptise }}>A comptabilise</option>
+              <option value="comptabilise" {{ s_comptabilise }}>Comptabilise</option>
+            </select>
+          </div>
+          <div>
+            <label>Type tiers</label
+            ><select name="tiers_type" onchange="onTiersTypeChange(); checkNiuLive();">
+              <option value="business" {{ t_bus }}>Entreprise</option>
+              <option value="individual" {{ t_ind }}>Particulier</option>
+              <option value="government" {{ t_gov }}>Gouvernement</option>
+              <option value="foreign" {{ t_for }}>Etranger</option>
+            </select>
+            <div class="tiers-type-info" id="tiers-type-info"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Client Section -->
+      <div class="client-card">
+        <div class="section-title">Client / Tiers</div>
+        <div class="grid-2">
+          <div class="contact-select-wrapper">
+            <label>Selectionner un contact</label>
+            <select id="contact-select" onchange="fillContact()">
+              <option value="">-- Choisir --</option>
+            </select>
+          </div>
+          <div>
+            <label>Code tiers</label
+            ><input
+              type="text"
+              id="tiers_code"
+              name="tiers_code"
+              value="{{ tiers_code | safe }}"
+            />
+          </div>
+          <div>
+            <label>Nom</label
+            ><input
+              type="text"
+              id="tiers_nom"
+              name="tiers_nom"
+              value="{{ tiers_nom | safe }}"
+            />
+          </div>
+          <div id="niu-field">
+            <label id="niu-label">NIU</label
+            ><input
+              type="text"
+              id="tiers_niu"
+              oninput="checkNiuLive()"
+              minlength="16"
+              maxlength="17"
+              name="tiers_niu"
+              placeholder="Ex. M25000000561080T (16-17 caracteres)"
+              value="{{ tiers_niu | safe }}"
+            />
+            <div
+              class="niu-required-hint"
+              id="niu-hint"
+              style="display: none"
+            ></div>
+          </div>
+          <div>
+            <label>Email</label
+            ><input
+              type="email"
+              id="tiers_email"
+              name="tiers_email"
+              value="{{ tiers_email | safe }}"
+            />
+          </div>
+          <div>
+            <label>Telephone</label
+            ><input
+              type="text"
+              id="tiers_telephone"
+              name="tiers_telephone"
+              value="{{ tiers_telephone | safe }}"
+            />
+          </div>
+          <div class="full-width">
+            <label>Adresse</label
+            ><input
+              type="text"
+              id="tiers_adresse"
+              name="tiers_adresse"
+              value="{{ tiers_adresse | safe }}"
+            />
+          </div>
+          <div>
+            <label>RCCM destinataire</label
+            ><input
+              type="text"
+              id="recipient_rccm"
+              name="recipient_rccm"
+              value="{{ recipient_rccm | safe }}"
+            />
+          </div>
+          <div>
+            <label>Assujetti TVA</label
+            ><select id="is_recipient_taxable" name="is_recipient_taxable">
+              <option value="1">Oui</option>
+              <option value="0">Non</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Line Items -->
+      <div style="margin-top: 20px">
+        <div class="section-title">Lignes de facture</div>
+        <div id="lines-container"></div>
+        <button
+          type="button"
+          class="btn btn-sm"
+          onclick="addLine()"
+          style="margin-top: 10px"
+        >
+          + Ajouter une ligne
+        </button>
+      </div>
+
+      <!-- Notes -->
+      <div style="margin-top: 20px">
+        <div class="section-title">Notes</div>
+        <textarea
+          name="notes"
+          rows="3"
+          style="
+            width: 100%;
+            background: #fff;
+            border: 1.5px solid #e2e8f0;
+            color: #1e293b;
+            padding: 10px 14px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-family: inherit;
+            resize: vertical;
+          "
+        >{{ notes | safe }}</textarea>
+      </div>
+
+      <!-- Actions -->
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">{{ btn_text }}</button>
+        <button
+          type="button"
+          class="btn btn-success"
+          onclick="saveAndCertify()"
+        >
+          Enregistrer & Certifier SFEC
+        </button>
+      </div>
+    </div>
+
+    <!-- Sidebar Totals -->
+    <div class="invoice-sidebar">
+      <div class="totals-panel">
+        <h3>Recapitulatif</h3>
+        <div class="total-row">
+          <span class="total-label">Total HT</span>
+          <span class="total-value"><span id="total-ht">0</span> FCFA</span>
+        </div>
+        <div class="total-row">
+          <span class="total-label">TVA</span>
+          <span class="total-value"><span id="total-tva">0</span> FCFA</span>
+        </div>
+        <div class="total-row"><span class="total-label">HT brut</span><span class="total-value"><span id="total-ht-brut">0</span> FCFA</span></div>
+<div class="total-row"><span class="total-label">Remises lignes</span><span class="total-value"><span id="total-remises">0</span> FCFA</span></div>
+<div class="total-row"><span class="total-label">TVA 18%</span><span class="total-value"><span id="total-tva18">0</span> FCFA</span></div>
+<div class="total-row"><span class="total-label">TVA 5%</span><span class="total-value"><span id="total-tva5">0</span> FCFA</span></div>
+<div class="total-row"><span class="total-label">Centime additionnel</span><span class="total-value"><span id="total-cent">0</span> FCFA</span></div>
+        <div class="total-row"><span class="total-label">Exonere TVA</span><span class="total-value"><span id="total-exonere">0</span> FCFA</span></div>
+<div class="total-row grand-total">
+          <span class="total-label">TOTAL TTC</span>
+          <span class="total-value"><span id="total-ttc">0</span> FCFA</span>
+        </div>
+<div class="total-row grand-total">
+  <span class="total-label">NET A PAYER</span>
+  <span class="total-value"><span id="total-net">0</span> FCFA</span>
+</div>
+      </div>
+    </div>
+  </div>
+</form>
+<script>
+  window.NATIVE_ALERTS = true;
+  var contacts={{ contacts | tojson }};
+  var products={{ products | tojson }};
+  var taxRates={{ tax_rates | tojson }};
+  var existingLines={{ lignes | tojson }};
+  var certifiedSales={{ certified_sales | tojson }};
+  var currentRef={{ reference_invoice_id | tojson }};
+  var isEdit={{ is_edit_js }};
+  var invoiceId={{ inv_id_js }};
+  var lineCounter=0;
+
+  function initRefInvoiceSelect(){var sel=document.getElementById("reference_invoice_id");certifiedSales.forEach(function(f){var o=document.createElement("option");o.value=f.numero;o.textContent=f.numero+" - "+f.tiers_nom+" ("+f.montant_ttc+")";sel.appendChild(o)});if(currentRef){if(!sel.querySelector('option[value="'+currentRef+'"]')){var o0=document.createElement("option");o0.value=currentRef;o0.textContent=currentRef+" - (origine)";sel.appendChild(o0)}sel.value=currentRef}}
+  function onTiersTypeChange(){var t=document.querySelector("select[name='tiers_type']").value;
+  var info=document.getElementById("tiers-type-info");
+  var labels={business:"Entreprise",individual:"Particulier",government:"Gouvernement",foreign:"Etranger"};
+  info.textContent="Type SFEC: "+((labels[t]||t));
+  if(t==="business"||t==="government"){document.getElementById("niu-field").classList.add("niu-required");document.getElementById("niu-label").innerHTML='NIU <span class="niu-star">*</span>';var h=document.getElementById("niu-hint");h.textContent="NIU obligatoire pour la certification SFEC (16-17 caracteres)";h.style.display="block"}
+  else{document.getElementById("niu-field").classList.remove("niu-required");document.getElementById("niu-label").textContent="NIU";var h2=document.getElementById("niu-hint");h2.textContent="NIU optionnel pour ce type de tiers";h2.style.display="block"}}
+  function onTypeDocChange(){var isAvoir=document.getElementById("type_doc").value==="avoir";document.getElementById("ref-invoice-field").style.display=isAvoir?"block":"none";document.getElementById("on-account-field").style.display=isAvoir?"block":"none";onAccountToggle()}
+  function onAccountToggle(){var cb=document.getElementById("credit_note_on_account");var sel=document.getElementById("reference_invoice_id");if(!cb||!sel)return;sel.disabled=!!cb.checked}
+  function fillContact(){var sel=document.getElementById("contact-select");var c=contacts.find(function(x){return x.code===sel.value});if(c){document.getElementById("tiers_code").value=c.code;document.getElementById("tiers_nom").value=c.nom;document.getElementById("tiers_niu").value=c.niu||"";document.getElementById("tiers_email").value=c.email||"";document.getElementById("tiers_telephone").value=c.telephone||"";document.getElementById("tiers_adresse").value=c.adresse||"";document.getElementById("recipient_rccm").value=c.rccm||"";
+document.getElementById("is_recipient_taxable").value=(c.is_taxable===0||c.is_taxable===false)?"0":"1";var rt=c.type_raw?String(c.type_raw).toLowerCase():"";if(!rt&&c.type){rt=String(c.type).toLowerCase();if(rt==="client")rt="business";if(rt==="fournisseur")rt="business"}if(rt==="government"||rt==="gouvernement")rt="government";if(rt==="particulier"||rt==="individual"||rt==="individu")rt="individual";if(rt==="etranger"||rt==="foreign")rt="foreign";var cc=String(c.code||"").toUpperCase();var cn=String(c.nom||"").toUpperCase();if(cc==="CLI-CPT"||cn.indexOf("COMPTOIR")!==-1||cn.indexOf("COMPTANT")!==-1){rt="individual"}if(rt)document.querySelector("select[name='tiers_type']").value=rt;onTiersTypeChange() ;checkNiuLive()}}
+
+  function initContactSelect(){var cs=document.getElementById("contact-select");cs.innerHTML='<option value="">-- Choisir --</option>';contacts.forEach(function(c){var o=document.createElement("option");o.value=c.code;o.textContent=c.nom+" ("+c.code+")";cs.appendChild(o)})}
+
+  function checkNiuLive(){var el=document.getElementById("tiers_niu");el.value=el.value.toUpperCase().replace(/\s+/g,"");var v=el.value.trim();var t=document.querySelector("select[name='tiers_type']").value;var req=(t==="business"||t==="government");var h=document.getElementById("niu-hint");var ok=/^[A-Z0-9]{16,17}$/.test(v);if(!v){el.style.borderColor="";h.textContent=req?"NIU obligatoire pour la certification SFEC (16-17 caracteres)":"NIU optionnel pour ce type de tiers";h.style.display="block";return}el.style.borderColor=ok?"#16a34a":"#dc2626";h.textContent="NIU : "+v.length+" caractere(s) (attendu 16-17)"+(ok?" ✔":"")+(req?"":" — optionnel");h.style.display="block"}
+
+  function validateTiersNiu(){var t=document.querySelector("select[name='tiers_type']").value;var niu=document.getElementById("tiers_niu").value.trim();if(t==="business"||t==="government"){if(!niu){showToast("NIU obligatoire pour la certification SFEC (type: "+t+")","err");document.getElementById("tiers_niu").focus();return false}}return true}
+
+  function escHtml(v){return String(v==null?"":v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}
+  function addLine(data){lineCounter++;var idx=lineCounter;var html='<div class="line-item" id="line-'+idx+'"><div class="line-item-header"><span class="line-item-title">Ligne #'+idx+'</span><div class="line-item-actions"><button type="button" class="btn btn-sm btn-danger" onclick="removeLine('+idx+')">Supprimer</button></div></div><div class="line-item-grid"><div><label>Designation</label><input type="text" required name="l_design_'+idx+'" value="'+escHtml(data?data.designation:"")+'" list="products-list"></div><div><label>Qte</label><input type="number" name="l_qte_'+idx+'" value="'+escHtml(data?data.quantite:1)+'" step="0.01" min="0" onchange="calcLine('+idx+')"></div><div><label>Prix unitaire</label><input type="number" name="l_prix_'+idx+'" value="'+escHtml(data?data.prix_unitaire:0)+'" step="0.01" min="0" onchange="calcLine('+idx+')"></div><div><label>TVA %</label><select name="l_tva_'+idx+'" onchange="calcLine('+idx+')"></select></div><div><label>Remise %</label><input type="number" name="l_remise_pct_'+idx+'" value="'+escHtml(data&&data.remise_pct?data.remise_pct:0)+'" step="0.01" min="0" max="100" onchange="calcLine('+idx+')"></div>'
+  +'<div><label>Type</label><select name="l_type_article_'+idx+'"><option value="product">Produit</option><option value="service">Service</option></select></div>' +'<div><label>HT</label><input type="text" id="l_ht_'+idx+'" readonly value="'+escHtml(data?data.montant_ht:0)+'"></div><div><label>TTC</label><input type="text" id="l_ttc_'+idx+'" readonly value="'+escHtml(data?data.montant_ttc:0)+'"></div></div><input type="hidden" name="l_code_article_'+idx+'" value="'+escHtml(data?data.code_article:"")+'"><input type="hidden" name="l_famille_'+idx+'" value="'+escHtml(data?data.famille:"")+'"><input type="hidden" id="l_subtotal_'+idx+'" name="l_subtotal_'+idx+'" value="0"><input type="hidden" name="l_discount_type_'+idx+'" value="fixed"></div>';
+  document.getElementById("lines-container").insertAdjacentHTML("beforeend",html);
+  var sel=document.querySelector("select[name='l_tva_"+idx+"']");taxRates.forEach(function(t){var selected=!!(data&&data.taux_tva==t.taux);sel.appendChild(new Option((t.code||"")+" ("+t.taux+"%)",t.taux,false,selected))});
+  if(data&&data.type_article)document.querySelector("select[name='l_type_article_"+idx+"']").value=data.type_article;
+  if(data)calcLine(idx)}
+
+  function removeLine(idx){var el=document.getElementById("line-"+idx);if(el)el.remove();calcTotals()}
+
+  function calcLine(idx){
+  var q=parseFloat(document.querySelector("input[name='l_qte_"+idx+"']").value)||0;
+  var p=parseFloat(document.querySelector("input[name='l_prix_"+idx+"']").value)||0;
+  var t=parseFloat(document.querySelector("select[name='l_tva_"+idx+"']").value)||0;
+  var remisePct=parseFloat(document.querySelector("input[name='l_remise_pct_"+idx+"']").value)||0;
+  if(q<0)q=0;if(p<0)p=0;if(remisePct<0)remisePct=0;if(remisePct>100)remisePct=100;
+  var subtotal=round2(q*p);
+  var remiseMontant=round2(subtotal*remisePct/100);
+  var ht=round2(subtotal-remiseMontant);
+  var tva=round2(ht*t/100);
+  var ttc=round2(ht+tva);
+  document.getElementById("l_subtotal_"+idx).value=subtotal;
+  document.getElementById("l_ht_"+idx).value=ht;
+  document.getElementById("l_ttc_"+idx).value=ttc;
+  calcTotals();
+}
+
+  function calcTotals(){
+  var thBrut=0,th=0,tva18=0,tva5=0,exonere=0;
+  document.querySelectorAll("[id^='l_subtotal_']").forEach(function(el){thBrut+=parseFloat(el.value)||0});
+  document.querySelectorAll("[id^='l_ht_']").forEach(function(el){th+=parseFloat(el.value)||0});
+  document.querySelectorAll("[id^='line-']").forEach(function(el){
+    var idx=el.id.replace("line-","");
+    var t=parseFloat(document.querySelector("select[name='l_tva_"+idx+"']").value)||0;
+    var ht=parseFloat(document.getElementById("l_ht_"+idx).value)||0;
+    var tvaVal=round2(ht*t/100);
+    if(t===5)tva5+=tvaVal;
+    else if(t===0)exonere+=ht;
+    else tva18+=tvaVal;
+  });
+  var cent=round2((tva18+tva5)*0.05);
+  var tt=round2(th+tva18+tva5+cent);
+  document.getElementById("total-ht-brut").textContent=round2(thBrut).toLocaleString();
+  document.getElementById("total-remises").textContent=round2(thBrut-th).toLocaleString();
+  document.getElementById("total-ht").textContent=round2(th).toLocaleString();
+  document.getElementById("total-exonere").textContent=round2(exonere).toLocaleString();
+  document.getElementById("total-tva18").textContent=round2(tva18).toLocaleString();
+  document.getElementById("total-tva5").textContent=round2(tva5).toLocaleString();
+  document.getElementById("total-tva").textContent=round2(tva18+tva5).toLocaleString();
+  document.getElementById("total-cent").textContent=cent.toLocaleString();
+  document.getElementById("total-ttc").textContent=tt.toLocaleString();
+  document.getElementById("total-net").textContent=tt.toLocaleString();
+}
+  function round2(n){return Math.round(n*100)/100}
+
+  function gatherData(){var d={};d.date_facture=document.querySelector("input[name='date_facture']").value;d.date_echeance=document.querySelector("input[name='date_echeance']").value;d.reference=document.querySelector("input[name='reference']").value;d.tiers_code=document.getElementById("tiers_code").value;d.tiers_nom=document.getElementById("tiers_nom").value;d.tiers_niu=document.getElementById("tiers_niu").value.trim().toUpperCase().replace(/\s+/g,"");d.tiers_email=document.getElementById("tiers_email").value;d.tiers_telephone=document.getElementById("tiers_telephone").value;d.tiers_adresse=document.getElementById("tiers_adresse").value;d.tiers_type=document.querySelector("select[name='tiers_type']").value;d.statut=document.querySelector("select[name='statut']").value;d.notes=document.querySelector("textarea[name='notes']").value;d.type_doc=document.getElementById("type_doc").value;
+d.payment_method=document.querySelector("select[name='payment_method']").value;
+d.devise=document.querySelector("select[name='devise']").value;
+d.recipient_rccm=document.getElementById("recipient_rccm").value;
+d.is_recipient_taxable=parseInt(document.getElementById("is_recipient_taxable").value,10);
+if(d.type_doc==="avoir"){d.reference_invoice_id=document.getElementById("reference_invoice_id").value;d.credit_note_on_account=document.getElementById("credit_note_on_account").checked?1:0}d.lignes=[];var lines=document.querySelectorAll("[id^='line-']");lines.forEach(function(el){var idx=el.id.replace("line-","");var ligne={};ligne.designation=document.querySelector("input[name='l_design_"+idx+"']").value;ligne.quantite=parseFloat(document.querySelector("input[name='l_qte_"+idx+"']").value)||1;ligne.prix_unitaire=parseFloat(document.querySelector("input[name='l_prix_"+idx+"']").value)||0;ligne.taux_tva=(function(v){v=parseFloat(v);return isNaN(v)?18:v})(document.querySelector("select[name='l_tva_"+idx+"']").value);ligne.code_article=document.querySelector("input[name='l_code_article_"+idx+"']").value;ligne.famille=document.querySelector("input[name='l_famille_"+idx+"']").value;ligne.remise_pct=parseFloat(document.querySelector("input[name='l_remise_pct_"+idx+"']").value)||0;
+ligne.type_article=document.querySelector("select[name='l_type_article_"+idx+"']").value;
+ligne.discount_type=document.querySelector("input[name='l_discount_type_"+idx+"']").value;
+ligne.subtotal=parseFloat(document.getElementById("l_subtotal_"+idx).value)||0;if(ligne.designation)d.lignes.push(ligne)});return d}
+
+  document.getElementById("form-invoice").onsubmit=function(e){e.preventDefault();if(!validateTiersNiu())return;if(document.getElementById("type_doc").value==="avoir"&&!document.getElementById("credit_note_on_account").checked&&!document.getElementById("reference_invoice_id").value){showToast("Reference de la facture d'origine requise pour un avoir","err");return}; var d=gatherData();if(!d.lignes.length){showToast("Ajoutez au moins une ligne","err");return}var url=isEdit?"/api/invoices/"+invoiceId:"/api/invoices";var method=isEdit?"PUT":"POST";api(method,url,d).then(function(r){if(r.success||r.id){showToast("Facture sauvegardee","ok");setTimeout(function(){location.href="/billing/invoice/"+(r.id||invoiceId)},1000)}else{showToast("Erreur: "+(r.error||"inconnue"),"err")}}).catch(function(e){showToast("Erreur reseau: "+e,"err")})}
+
+  function saveAndCertify(){if(!validateTiersNiu())return;var st=document.querySelector("select[name='statut']");if(st&&st.value==="brouillon")st.value="valide";if(document.getElementById("type_doc").value==="avoir"&&!document.getElementById("credit_note_on_account").checked&&!document.getElementById("reference_invoice_id").value){showToast("Reference de la facture d'origine requise pour un avoir","err");return};var d=gatherData();if(!d.lignes.length){showToast("Ajoutez au moins une ligne","err");return}d._certify=true;var url=isEdit?"/api/invoices/"+invoiceId:"/api/invoices";var method=isEdit?"PUT":"POST";api(method,url,d).then(function(r){if(!r.id){showToast("Erreur: "+(r.error||"inconnue"),"err");return}api("POST","/api/sfec/certify",{invoice_id:"INV-"+r.id}).then(function(c){if(c.success){showToast("Certifie: "+c.certification_number,"ok")}else{showToast("Certification: "+c.error,"warn")}setTimeout(function(){location.href="/billing/invoice/"+r.id},1500)}).catch(function(e){showToast("Erreur certification: "+e,"err")})}).catch(function(e){showToast("Erreur reseau: "+e,"err")})}
+
+  if(existingLines.length>0){existingLines.forEach(function(l){addLine(l)})}
+  else{addLine()}
+  initContactSelect();
+  initRefInvoiceSelect(); onTypeDocChange();
+  document.getElementById("credit_note_on_account").onchange=onAccountToggle;
+  onTiersTypeChange();
+</script>
+<datalist id="products-list"></datalist>
