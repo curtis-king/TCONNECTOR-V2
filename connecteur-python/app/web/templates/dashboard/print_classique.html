@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ doc_title_classique }} {{ invoice_number }}</title>
+<style>
+  :root { --accent: {{ accent }}; }
+  @page { size: A4; margin: 8mm 12mm 6mm;
+          @bottom-right { content: "Page " counter(page) " sur " counter(pages); font: 7pt Arial, sans-serif; color: #1f2a44; } }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; color: #000; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 8pt; line-height: 1.25; }
+  .sheet { position: relative; width: 186mm; min-height: 279mm; margin: 0 auto; padding: 2mm 0 0;
+           display: flex; flex-direction: column; }
+  .grow { flex: 1; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { vertical-align: top; padding: 0; }
+
+  .actions { width: 186mm; margin: 8mm auto 4mm; display: flex; gap: 8px; }
+  .actions button, .actions a { font: inherit; font-size: 9pt; padding: 6px 14px; border-radius: 4px;
+    border: 1px solid #333; background: #1f2937; color: #fff; cursor: pointer; text-decoration: none; }
+  .actions a { background: #fff; color: #1f2937; }
+
+  .copy-mention { position: absolute; left: 82mm; top: 11mm; transform: translate(-50%, -50%) rotate(-50deg);
+    font-size: 26pt; line-height: 1; color: transparent; -webkit-text-stroke: 0.6pt #8c8c8c;
+    pointer-events: none; white-space: nowrap; }
+
+  .head-row td { vertical-align: middle; }  /* numero de facture a la hauteur du logo */
+  .head-left { width: 40%; }
+  .logo { max-width: 48mm; max-height: 36mm; display: block; }
+  .co-name { font-size: 12pt; font-weight: bold; }
+  .doc-title { text-align: center; font-size: 13pt; font-weight: bold; text-decoration: underline; }
+  .avoir-ref { text-align: center; margin-top: 1mm; }
+
+  .infos { margin-top: 4mm; }
+  .infos td { font-weight: bold; padding: 0.4mm 0; }
+  .infos .k { width: 20mm; }
+  .client { width: 50%; border: 1pt solid #000; padding: 1.5mm 2mm 2mm; }
+  .client .name { text-align: center; font-weight: bold; font-size: 9pt; margin-bottom: 1mm; }
+  .client .sub { font-weight: bold; }
+  .client .ref { margin-top: 1.5mm; font-weight: bold; font-style: italic; text-decoration: underline; }
+
+  .lines-wrap { flex: 1; min-height: 40mm; margin-top: 6mm; display: flex; flex-direction: column; }
+  .lines { flex: 1 1 auto; table-layout: fixed; border: 0.8pt solid #000; }
+  .lines th { background: var(--accent); color: #fff; font-weight: bold; font-size: 8pt; text-align: center;
+              padding: 1.6mm 1mm; vertical-align: middle; border-right: 0.5pt solid #000;
+              -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .lines td { border-left: 0.5pt solid #000; border-right: 0.5pt solid #000; font-size: 7.5pt; font-weight: bold;
+              padding: 1.4mm 1.2mm 0.8mm; overflow-wrap: break-word; }
+  .lines td.c { text-align: center; } .lines td.r { text-align: right; }
+  .lines tbody tr { page-break-inside: avoid; }
+
+  .mentions { width: 100%; border: 0.5pt solid #000; border-top: 0; }
+  .mentions td { border-top: 0.5pt solid #000; text-align: center; font-weight: bold; font-style: italic;
+                 text-decoration: underline; font-size: 7.5pt; padding: 0.7mm 1mm 1mm; }
+  .cgv-line { margin-top: 3mm; font-weight: bold; font-style: italic; }
+
+  .bottom { margin-top: 2.5mm; }
+  .cert { font-size: 8pt; line-height: 1.6; }
+  .cert .hash { word-break: break-all; }
+  .cert img { width: 22mm; height: 22mm; image-rendering: pixelated; display: block; margin-top: 1.5mm; }
+  .b-right { width: 92mm; }
+  .totals { border: 0.8pt solid #000; table-layout: fixed; }
+  .totals td { border: 0.5pt solid #000; text-align: center; font-weight: bold; padding: 1.2mm 1mm 1.6mm; }
+  .totals td.l { width: 50%; background: var(--accent); color: #fff; font-size: 8pt;
+                 -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .totals td.v { font-size: 9pt; }
+  .totals tr.ttc td.v { color: var(--accent); }
+  /* TVA / CA a 0 (client exonere) : fond blanc, texte noir gras */
+  .totals tr.neutral td.l { background: #fff; color: #000; font-weight: bold; }
+  .r-text { margin-top: 2mm; font-size: 8pt; }
+
+  .footer { margin-top: 2mm; border-top: 0.8pt solid var(--accent); padding-top: 1mm; table-layout: fixed;
+            -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .footer td { font-size: 6.6pt; line-height: 1.3; }
+  .ft-left { width: 52mm; }
+  .ft-mid { text-align: center; }
+  .ft-right { width: 26mm; }
+
+  @media print { .no-print { display: none !important; }
+    .sheet { width: auto; min-height: 279mm; margin: 0; padding: 0; } }
+</style>
+</head>
+<body>
+
+<div class="actions no-print">
+  <button type="button" onclick="window.print()">Imprimer</button>
+  <a href="/certified">Retour</a>
+</div>
+
+<div class="sheet">
+  {% if mention %}<div class="copy-mention" id="copy-mention">{{ mention }}</div>{% endif %}
+
+  <table>
+    <tr class="head-row">
+      <td class="head-left">
+        {% if logo_src %}<img class="logo" src="{{ logo_src }}" alt="Logo">{% else %}<div class="co-name">{{ seller_name }}</div>{% endif %}
+      </td>
+      <td>
+        <div class="doc-title">{{ doc_title_classique }} N° {{ invoice_number }}</div>
+        {% if is_avoir and reference_invoice %}<div class="avoir-ref">Avoir sur facture n° {{ reference_invoice }}</div>{% endif %}
+      </td>
+    </tr>
+  </table>
+
+  <table class="infos">
+    <tr>
+      <td>
+        <table style="width:auto">
+          <tr><td class="k">Date</td><td>{{ invoice_date_long }}</td></tr>
+          <tr><td class="k">Editée par</td><td>{{ operateur }}</td></tr>
+          <tr><td class="k">Réf:</td><td>{{ reference or invoice_number }}</td></tr>
+        </table>
+      </td>
+      <td style="width:50%">
+        <div class="client">
+          <div class="name">{{ buyer_name or '-' }}</div>
+          {% if buyer_addr %}<div class="sub">{{ buyer_addr }}</div>{% endif %}
+          {% if buyer_niu %}<div class="sub">NIU : {{ buyer_niu }}</div>{% endif %}
+          {% if buyer_phone %}<div class="sub">Tél : {{ buyer_phone }}</div>{% endif %}
+          {% if compte %}<div class="ref">Référence Client : {{ compte }}</div>{% endif %}
+        </div>
+      </td>
+    </tr>
+  </table>
+
+  <div class="lines-wrap">
+  <table class="lines">
+    <colgroup><col style="width:7%"><col><col style="width:9%"><col style="width:11%"><col style="width:16%"><col style="width:20%"></colgroup>
+    <thead><tr><th>Item</th><th>Article</th><th>Qté</th><th>Unité</th><th>Prix Net HT</th><th>Montant Total Net HT</th></tr></thead>
+    <tbody>
+      {% for row in items_rows %}
+      <tr>
+        <td class="c">{{ loop.index }}</td>
+        <td>{{ row.designation }}{% if row.reference %}<br>{{ row.reference }}{% endif %}</td>
+        <td class="c">{{ row.quantite }}</td>
+        <td class="c">{{ row.unite or 'Unité' }}</td>
+        <td class="r">{{ row.pu_net }}</td>
+        <td class="r">{{ row.total }}</td>
+      </tr>
+      {% endfor %}
+      <tr style="height:100%">{% for _ in range(6) %}<td></td>{% endfor %}</tr>
+    </tbody>
+  </table>
+  </div>
+  {% if mentions %}
+  <table class="mentions">{% for m in mentions %}<tr><td>{{ m }}</td></tr>{% endfor %}</table>
+  {% endif %}
+  <div class="cgv-line">{{ conditions_line }}</div>
+
+  <table class="bottom">
+    <tr>
+      <td class="cert">
+        Date certification : <b>{{ cert_date }}</b><br>
+        Numéro certification : <b class="hash">{{ cert_num }}</b>
+        {% if qr_src %}<img src="{{ qr_src }}" alt="QR SFEC">{% endif %}
+      </td>
+      <td class="b-right">
+        <table class="totals">
+          {% for label, amount, is_total, neutral in total_rows %}
+          <tr class="{{ 'ttc' if is_total else '' }}{{ ' neutral' if neutral else '' }}"><td class="l">{{ label }}</td><td class="v">{{ amount }}</td></tr>
+          {% endfor %}
+        </table>
+        <div class="r-text">Arrêté le présent document à la somme de <i>{{ montant_lettres }}</i></div>
+      </td>
+    </tr>
+  </table>
+  {% if cgv_notes %}<div class="r-text">{{ cgv_notes }}</div>{% endif %}
+
+  {% if footer_classique %}
+  <table class="footer">
+    <tr>
+      <td class="ft-left">{% for c in footer_classique.contact %}<div>{{ c }}</div>{% endfor %}</td>
+      <td class="ft-mid">
+        {% for line in footer_classique.legal %}<div>{{ line | safe }}</div>{% endfor %}
+        {% for b in footer_classique.banks %}<div>{{ b }}</div>{% endfor %}
+      </td>
+      <td class="ft-right"></td>
+    </tr>
+  </table>
+  {% endif %}
+</div>
+{% if mention %}
+<script>
+(function () {
+  var mark = document.getElementById('copy-mention');
+  window.addEventListener('afterprint', function () {
+    fetch('/api/invoices/print-log', {
+      method: 'POST', keepalive: true, credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json', 'X-CSRF-Token': {{ csrf_token | tojson }}},
+      body: JSON.stringify({numero: {{ invoice_number | tojson }}})
+    }).then(function (r) { return r.json(); })
+      .then(function (d) { if (d && d.next) mark.textContent = d.next; })
+      .catch(function () { mark.textContent = 'Duplicata'; });
+  });
+})();
+</script>
+{% endif %}
+</body>
+</html>

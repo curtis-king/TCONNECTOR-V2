@@ -1,0 +1,1480 @@
+openapi: 3.0.3
+info:
+  title: SFEC ERP Invoice API
+  description: |
+    API pour l'intégration ERP du Système de Facturation Électronique Certifié (SFEC) de la République du Congo.
+
+    Cette API permet aux systèmes ERP de :
+    - Récupérer la liste des factures certifiées avec pagination et filtrage
+    - Consulter les détails d'une facture spécifique
+    - Certifier des factures en ligne en temps réel
+
+    **Authentification** : Tous les endpoints requièrent une clé API (X-API-Key) délivrée après approbation d'une intégration ERP.
+  version: 1.0.0
+  contact:
+    name: Support technique SFEC
+    email: support@sfec.gouv.cg
+
+servers:
+  - url: "{baseUrl}"
+    description: Base URL du serveur API (remplacer {baseUrl} par l'URL réelle)
+    variables:
+      baseUrl:
+        default: https://api.sfec.gouv.cg
+        description: "URL de base de l'API SFEC (sandbox : https://sandbox.api.sfec.gouv.cg)"
+
+security:
+  - ApiKeyAuth: []
+
+tags:
+  - name: Invoices
+    description: Opérations sur les factures ERP
+
+paths:
+  /api/v1/invoices:
+    get:
+      tags:
+        - Invoices
+      summary: Liste des factures ERP
+      description: |
+        Récupère les factures certifiées par votre ERP via l'intégration en ligne.
+        Retourne les factures associées à votre clé d'intégration active avec pagination, filtrage par type et par période.
+
+        **Portée** : uniquement les factures du `business_id` lié à la clé.
+
+        **Tri** : par `invoice_date` décroissante, sans critère de départage.
+        Deux factures de même date peuvent changer d'ordre entre deux appels ;
+        pour un export exhaustif, préférez un découpage par période via
+        `date_start` / `date_end` plutôt qu'un parcours de toutes les pages.
+
+        **Cet endpoint ne renvoie pas de `400`** : les paramètres de pagination
+        hors plage sont corrigés silencieusement, et un filtre de date mal formé
+        est ignoré.
+      operationId: listInvoices
+      parameters:
+        - name: page
+          in: query
+          description: Numéro de page. Toute valeur inférieure à 1 est ramenée à 1, sans erreur.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          description: |
+            Nombre de factures par page. Toute valeur inférieure à 1 est ramenée
+            à 10, toute valeur supérieure à 20 est ramenée à 20, sans erreur.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 10
+        - name: invoice_type
+          in: query
+          description: Filtre par type de facture
+          required: false
+          schema:
+            type: string
+            enum:
+              - salesInvoice
+              - creditNote
+              - creditNoteOnAccount
+        - name: date_start
+          in: query
+          description: |
+            Borne inférieure sur `invoice_date`, incluse. Doit être au format
+            RFC 3339 complet (`2026-07-01T00:00:00Z`) : une date que le serveur
+            ne sait pas analyser n'est pas rejetée, le filtre est simplement
+            ignoré.
+
+            Cette borne est utilisée telle quelle, sans report au début de
+            journée : transmettez explicitement `T00:00:00` pour couvrir une
+            journée entière.
+          required: false
+          schema:
+            type: string
+            format: date-time
+            example: "2026-07-01T00:00:00Z"
+        - name: date_end
+          in: query
+          description: |
+            Borne supérieure sur `invoice_date`, incluse. Même exigence de
+            format RFC 3339 que `date_start`, avec le même silence en cas de
+            format invalide.
+
+            Cette borne est automatiquement reportée à la fin de la journée
+            (`23:59:59.999999999`), dans le fuseau transmis.
+          required: false
+          schema:
+            type: string
+            format: date-time
+            example: "2026-07-31T00:00:00Z"
+      responses:
+        "200":
+          description: Requête réussie
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceListResponse"
+              example:
+                invoices:
+                  - id: f0b6ad2d-bd0e-4c5a-9559-e2d7c4156c90
+                    invoice_number: AV-2026-000042
+                    invoice_date: "2026-07-28T14:33:35.609Z"
+                    invoice_type: salesInvoice
+                    invoice_subject: Avoir - retour d'un ordinateur portable défectueux
+                    invoice_due_date: null
+                    invoice_status: certified
+                    reference_invoice_id: FV-2026-000021
+                    total_ht: "650000.000000000000000000000000000000"
+                    total_tax18: "105300.000000000000000000000000000000"
+                    total_ttc: "695565.000000000000000000000000000000"
+                    tva: "105300.000000000000000000000000000000"
+                    currency: XAF
+                    item_count: 1
+                    payment_method: bank_transfer
+                    certification_date: "2026-07-28T14:33:35.609Z"
+                    certification_status: certified
+                    certification_signature: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+                    certification_short_signature: A1B2C3D4E5F60718293A
+                    certification_qr_code: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEA...
+                    buyer_name: Test Buyer Company
+                    buyer_niu: BUYER123456789
+                    buyer_email: contact@buyer.com
+                    buyer_rccm: CG-BZV-2025-B-001
+                    buyer_type: business
+                    is_buyer_taxable: true
+                    seller_name: Test Seller SARL
+                    seller_niu: SELLER123456789
+                    seller_rccm: CG-BZV-2025-B-001
+                    cashier_name: Caissier Test
+                    external_credit_note_number: ERP-CN-00042
+                    original_sfec_invoice_number: CG-2026-0000000021
+                    items_json:
+                      - type: product
+                        designation: Retour - Ordinateur portable
+                        classification_code: 8471.30.00
+                        quantity: 1
+                        unit_price: 650000
+                        subtotal: 585000
+                        discount_amount: 65000
+                        reduction_type: commercial
+                        amount_after_discount: 585000
+                        net_amount: 690300
+                        tax_rate: "18"
+                        tax_amount: 105300
+                        total_amount: 690300
+                    additional_taxes: null
+                    created_at: "2026-07-28T14:33:35.608933Z"
+                    updated_at: "2026-07-28T14:33:35.608933Z"
+                    status:
+                      status_id: 3
+                      name: Certified
+                      description: Invoice is certified
+                totalPages: 12
+                page: 1
+                pageSize: 20
+        "401":
+          description: Clé API absente, invalide, ou dont le statut n'est pas `active`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                message: API key is required
+        "429":
+          description: |
+            Quota de requêtes dépassé. Les en-têtes `X-RateLimit-Limit`,
+            `X-RateLimit-Remaining` et `X-RateLimit-Reset` accompagnent la
+            réponse.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                message: Rate limit exceeded
+        "500":
+          description: Erreur interne du serveur
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                message: Failed to list invoices
+    post:
+      tags:
+        - Invoices
+      summary: Certification en ligne
+      description: |
+        Certifie des factures via l'API ERP en ligne pour archivage fiscal en temps réel.
+        Le système génère automatiquement les éléments de certification (signature, QR code, etc.) lors de la soumission.
+
+        **Usage** : Destiné aux systèmes ERP connectés en permanence qui peuvent effectuer la certification et le rapport en temps réel.
+
+        **Note** : Les champs de certification (signature, QR code, certification_number, etc.) sont générés automatiquement par le système et retournés dans la réponse.
+      operationId: certifyInvoice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CertifyInvoiceRequest"
+            example:
+              invoice_id: INV-2025-12
+              invoice_type: salesInvoice
+              invoice_subject: Vente matériel informatique
+              invoice_due_date: "2025-02-15T00:00:00Z"
+              reference_invoice_id: null
+              sciet: SFEC-API-001
+              terminal_identifier: API-TERMINAL-001
+              logo_img: null
+              seller_bank_iban: null
+              seller_bank_rib: null
+              seller_address: null
+              seller_tax_regime: null
+              subtotal: 11280
+              total_tax_t_amount: 2030.4
+              total_tax_r_amount: 0
+              total_exempt_amount: 0
+              total_tax_amount: 2030.4
+              discount_amount: 0
+              amount_due: 13310.4
+              total_line_discount_amount: 2000
+              additional_cent_tax: 0
+              electronic_stamp_duty: 0
+              total_amount: 13310.4
+              currency: XAF
+              recipient_type: business
+              recipient_name: Test Buyer Company
+              recipient_niu: BUYER123456789
+              recipient_rccm: CG-BZV-2025-B-001
+              recipient_address: 123 Buyer Street, Brazzaville
+              recipient_phone: "+237123456789"
+              recipient_email: contact@buyer.com
+              is_recipient_taxable: true
+              delivery_address: 12 Avenue de la Paix, Brazzaville
+              transaction_location: Brazzaville
+              payment_method: bank_transfer
+              payment_reference: PAY-2025-001
+              payment_date: "2025-01-15T14:30:00Z"
+              notes: Facture API pour test d'intégration
+              items:
+                - designation: iPhone 16 Pro
+                  classification_code: C01
+                  discount_amount: 1000
+                  amount_after_discount: 3320
+                  net_amount: 3917.6
+                  quantity: 6
+                  subtotal: 3320
+                  tax_amount: 597.6
+                  tax_rate: "18"
+                  total_amount: 3917.6
+                  type: product
+                  unit_price: 720
+                - designation: MacBook Pro M3
+                  classification_code: C01
+                  discount_amount: 1000
+                  amount_after_discount: 7960
+                  net_amount: 9392.8
+                  quantity: 6
+                  subtotal: 7960
+                  tax_amount: 1432.8
+                  tax_rate: "18"
+                  total_amount: 9392.8
+                  type: product
+                  unit_price: 1493.33
+      responses:
+        "201":
+          description: Facture certifiée avec succès
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CertificationResponse"
+              example:
+                certification_number: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+                signature: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+                short_signature: A1B2C3D4E5F60718293A
+                identifier: A1B2C3D4E5F60718293A
+                invoice_number: AV-2026-000042
+                certification_date: "2026-07-28T14:33:35Z"
+                qr_code: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEA...
+        "400":
+          description: |
+            Corps de requête illisible, échec de validation (dont
+            `reference_invoice_id` absent ou vide pour un avoir), ou, pour
+            `creditNote` uniquement, avoir portant sur une facture qui est
+            elle-même un avoir ou qui n'est pas certifiée.
+            Les échecs de validation utilisent `ValidationErrorResponse`, les
+            autres cas la forme courte.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationErrorResponse"
+                  - $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: Validation failed
+                errors:
+                  - field: recipient_name
+                    code: REQUIRED
+                    message: recipient_name is required
+                warnings: []
+        "401":
+          description: Clé API absente ou invalide, ou NIU inconnu
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                message: API key is required
+        "404":
+          description: |
+            `creditNote` uniquement : facture référencée par
+            `reference_invoice_id` introuvable. Jamais renvoyé pour
+            `creditNoteOnAccount`, dont la référence n'est pas recherchée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                message: referenced invoice not found
+        "409":
+          description: |
+            Numéro de facture déjà utilisé ; pour `creditNote`, facture
+            référencée disposant déjà d'un avoir ; pour `creditNoteOnAccount`,
+            référence déjà utilisée par un avoir sur compte du même
+            contribuable (le corps renvoie alors aussi `error` et `reference`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                duplicateInvoiceNumber:
+                  summary: Numéro de facture déjà utilisé
+                  value:
+                    message: invoice with the same invoice number already exists
+                duplicateOnAccountReference:
+                  summary: Référence d'avoir sur compte déjà utilisée
+                  value:
+                    message: a credit note on account with this reference already exists
+                    error: a credit note on account with this reference already exists
+                    reference: ACOMPTE-2025-017
+        "429":
+          description: Quota de requêtes dépassé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                message: Rate limit exceeded
+        "500":
+          description: Erreur interne du serveur
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                message: Failed to report invoice
+
+  /api/v1/invoices/{id}:
+    get:
+      tags:
+        - Invoices
+      summary: Détails d'une facture ERP
+      description: |
+        Récupère les détails complets d'une facture spécifique par son identifiant unique (UUID) ou son numéro de facture.
+
+        **Portée** : uniquement les factures du `business_id` lié à la clé.
+      operationId: getInvoiceById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: |
+            Identifiant unique de la facture. Accepte soit :
+            - L'identifiant unique de la facture (UUID), ex: `f0b6ad2d-bd0e-4c5a-9559-e2d7c4156c90`
+            - Le numéro de facture, ex: `INV-2025-000145`
+          schema:
+            type: string
+      responses:
+        "200":
+          description: |
+            Facture trouvée. Le corps est un objet facture unique, avec
+            exactement les mêmes champs qu'un élément du tableau `invoices` de
+            la liste.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invoice"
+        "400":
+          description: Identifiant de business invalide
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                message: invalid business_id
+        "401":
+          description: Clé API absente, invalide, ou dont le statut n'est pas `active`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                message: Invalid API key
+        "404":
+          description: Facture inexistante, ou n'appartenant pas au business lié à la clé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                message: invoice not found
+        "429":
+          description: |
+            Quota de requêtes dépassé. Les en-têtes `X-RateLimit-Limit`,
+            `X-RateLimit-Remaining` et `X-RateLimit-Reset` accompagnent la
+            réponse.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                message: Rate limit exceeded
+        "500":
+          description: Erreur interne du serveur
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                message: Failed to get invoice
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: |
+        Clé API délivrée après approbation d'une intégration ERP.
+        Cette clé identifie le business et limite l'accès aux factures associées.
+
+  schemas:
+    InvoiceListResponse:
+      type: object
+      required:
+        - invoices
+        - totalPages
+        - page
+        - pageSize
+      properties:
+        invoices:
+          type: array
+          items:
+            $ref: "#/components/schemas/Invoice"
+        totalPages:
+          type: integer
+          description: Nombre total de pages
+          example: 12
+        page:
+          type: integer
+          description: Numéro de page actuelle
+          example: 2
+        pageSize:
+          type: integer
+          description: Nombre de factures par page
+          example: 20
+
+    Invoice:
+      type: object
+      description: |
+        Objet facture, identique sur la liste et sur le détail. Tous les champs
+        sont renvoyés à chaque appel ; les champs non renseignés valent `null`
+        plutôt que d'être omis.
+
+        Les montants sont des chaînes reprenant la représentation `NUMERIC` de
+        la base, avec 30 décimales.
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identifiant SFEC de la facture
+          example: f0b6ad2d-bd0e-4c5a-9559-e2d7c4156c90
+        invoice_number:
+          type: string
+          description: Numéro de facture transmis par l'ERP
+          example: AV-2026-000042
+        invoice_date:
+          type: string
+          format: date-time
+          description: |
+            Date d'émission. C'est le champ sur lequel portent le tri et les
+            filtres `date_start` / `date_end`.
+          example: "2026-07-28T14:33:35.609Z"
+        invoice_type:
+          type: string
+          enum:
+            - salesInvoice
+            - creditNote
+            - creditNoteOnAccount
+          description: Type de facture
+          example: salesInvoice
+        invoice_subject:
+          type: string
+          nullable: true
+          description: Objet libre de la facture
+        invoice_due_date:
+          type: string
+          format: date-time
+          nullable: true
+          description: Échéance de paiement
+        invoice_status:
+          type: string
+          nullable: true
+          description: Statut de la facture
+          example: certified
+        reference_invoice_id:
+          type: string
+          nullable: true
+          description: |
+            Référence de l'avoir : facture d'origine pour un `creditNote`,
+            référence propre à l'avoir pour un `creditNoteOnAccount`. Contient
+            un numéro de facture ou une référence, pas un UUID, malgré son nom.
+          example: FV-2026-000021
+        total_ht:
+          type: string
+          description: Total hors taxe
+          example: "650000.000000000000000000000000000000"
+        total_tax18:
+          type: string
+          nullable: true
+          description: TVA à 18 %
+          example: "105300.000000000000000000000000000000"
+        total_tax5:
+          type: string
+          nullable: true
+          description: TVA à 5 %
+        total_exempt:
+          type: string
+          nullable: true
+          description: Total exonéré
+        additional_tax5:
+          type: string
+          nullable: true
+          description: Taxe additionnelle 5 %
+        electronic_stamp:
+          type: string
+          nullable: true
+          description: Timbre fiscal électronique
+        overall_discount:
+          type: string
+          nullable: true
+          description: Remise globale
+        amount_due:
+          type: string
+          nullable: true
+          description: >-
+            Montant restant dû. Reste strictement commercial : n'inclut jamais
+            total_debours. Le net réellement dû par le client est
+            amount_due + total_debours, à calculer à l'affichage.
+        total_debours:
+          type: string
+          nullable: true
+          description: >-
+            Total des débours (sommes avancées au nom et pour le compte du
+            client, refacturées à l'identique) : hors champ de TVA, hors
+            chiffre d'affaires, jamais inclus dans amount_due.
+        total_line_discount_amount:
+          type: string
+          nullable: true
+          description: Cumul des remises de ligne
+        total_ttc:
+          type: string
+          description: Total toutes taxes comprises
+          example: "695565.000000000000000000000000000000"
+        tva:
+          type: string
+          description: Total TVA
+        currency:
+          type: string
+          enum:
+            - XAF
+            - USD
+            - EUR
+          description: Code de devise
+          example: XAF
+        show_decimal_places:
+          type: boolean
+          description: >-
+            Indique si les montants de la facture doivent être affichés avec
+            leurs décimales plutôt qu'arrondis au franc entier. Lecture seule :
+            ce champ n'est jamais accepté dans une payload, il vaut true pour
+            toute facture enregistrée via l'API.
+          example: true
+        item_count:
+          type: integer
+          description: Nombre de lignes
+          example: 1
+        notes:
+          type: string
+          nullable: true
+          description: Notes libres
+        payment_method:
+          type: string
+          nullable: true
+          description: |
+            Mode de paiement, restitué exactement tel que l'ERP l'a transmis à
+            la certification, sans normalisation. Deux formats sont donc
+            possibles : l'énumération textuelle (`cash`, `bank_transfer`,
+            `card`, `mobile_money`, `cheque`, `credit`) ou le code PGSFEC
+            correspondant (`"1"` à `"6"`). Prévoyez de gérer les deux en lecture.
+          example: bank_transfer
+        payment_reference:
+          type: string
+          nullable: true
+          description: Référence du règlement
+        payment_date:
+          type: string
+          format: date-time
+          nullable: true
+          description: Date du règlement
+        certification_date:
+          type: string
+          format: date-time
+          nullable: true
+          description: Horodatage de la certification
+        certification_status:
+          type: string
+          nullable: true
+          description: Statut de certification
+          example: certified
+        certification_signature:
+          type: string
+          nullable: true
+          description: |
+            Signature complète, 64 caractères hexadécimaux. Correspond aux
+            champs `signature` et `certification_number` de la réponse de
+            certification.
+        certification_short_signature:
+          type: string
+          nullable: true
+          description: |
+            Signature courte, 20 caractères. Correspond aux champs
+            `short_signature` et `identifier` de la réponse de certification.
+        certification_qr_code:
+          type: string
+          nullable: true
+          description: |
+            QR code en data URI PNG base64. Pèse plusieurs kilo-octets par
+            facture et ne peut pas être exclu de la réponse.
+        certification_img:
+          type: string
+          nullable: true
+          description: Visuel de certification, en data URI
+        logo_img:
+          type: string
+          nullable: true
+          description: Logo du vendeur, en data URI
+        buyer_name:
+          type: string
+          nullable: true
+          description: Nom ou raison sociale du client
+          example: Test Buyer Company
+        buyer_niu:
+          type: string
+          nullable: true
+          description: NIU du client
+          example: BUYER123456789
+        buyer_phone:
+          type: string
+          nullable: true
+          description: Téléphone du client
+        buyer_type:
+          type: string
+          nullable: true
+          enum:
+            - individual
+            - business
+            - government
+            - foreign
+          description: Type de client
+        buyer_address:
+          type: string
+          nullable: true
+          description: Adresse du client
+        buyer_email:
+          type: string
+          nullable: true
+          description: Adresse e-mail du client, telle que recipient_email l'a transmise
+          example: contact@buyer.com
+        buyer_rccm:
+          type: string
+          nullable: true
+          description: RCCM du client tel qu'envoyé dans recipient_rccm, null s'il est absent
+          example: CG-BZV-2025-B-001
+        is_buyer_taxable:
+          type: boolean
+          nullable: true
+          description: Client assujetti
+        buyer_tax_residence:
+          type: string
+          nullable: true
+          description: Résidence fiscale du client
+        buyer_tax_regime:
+          type: string
+          nullable: true
+          description: Régime d'imposition du client
+        delivery_address:
+          type: string
+          nullable: true
+          description: Adresse de livraison
+        transaction_location:
+          type: string
+          nullable: true
+          description: Lieu de la transaction
+        seller_name:
+          type: string
+          nullable: true
+          description: Raison sociale du vendeur
+        seller_address:
+          type: string
+          nullable: true
+          description: Adresse du vendeur
+        seller_phone:
+          type: string
+          nullable: true
+          description: Téléphone du vendeur
+        seller_email:
+          type: string
+          nullable: true
+          description: Adresse e-mail du vendeur
+        seller_niu:
+          type: string
+          nullable: true
+          description: NIU du vendeur
+        seller_legal_form:
+          type: string
+          nullable: true
+          description: Forme juridique du vendeur
+        seller_share_capital:
+          type: string
+          nullable: true
+          description: Capital social du vendeur
+        seller_rccm:
+          type: string
+          nullable: true
+          description: Numéro RCCM du vendeur
+        seller_tax_regime:
+          type: string
+          nullable: true
+          description: Régime fiscal du vendeur
+        seller_bank_rib:
+          type: string
+          nullable: true
+          description: RIB du vendeur
+        seller_bank_iban:
+          type: string
+          nullable: true
+          description: IBAN du vendeur
+        cashier_name:
+          type: string
+          nullable: true
+          description: Caissier ayant émis la facture
+        external_credit_note_number:
+          type: string
+          nullable: true
+          description: Numéro d'avoir dans l'ERP émetteur
+        original_sfec_invoice_number:
+          type: string
+          nullable: true
+          description: Numéro SFEC de la facture d'origine
+        sciet:
+          type: string
+          nullable: true
+          description: Référence SCIET
+        items_json:
+          type: array
+          description: |
+            Lignes de la facture, restituées telles que l'ERP les a transmises.
+            Aucun schéma n'est imposé : les clés présentes varient d'une ligne
+            à l'autre. Traitez chaque clé comme facultative.
+          items:
+            $ref: "#/components/schemas/InvoiceItem"
+        additional_taxes:
+          type: array
+          nullable: true
+          description: Taxes additionnelles (TAR, ASDI, TAX_TOUR, TAX_MUNI, droits d'accises)
+          items:
+            type: object
+        created_at:
+          type: string
+          format: date-time
+          description: Création de l'enregistrement SFEC
+        updated_at:
+          type: string
+          format: date-time
+          description: Dernière modification
+        status:
+          allOf:
+            - $ref: "#/components/schemas/StatusInvoice"
+          description: |
+            Statut de traitement. Vaut toujours `{"status_id": 3, "name":
+            "Certified"}` pour une facture certifiée par API : il ne distingue
+            pas les factures entre elles. Fiez-vous plutôt à
+            `certification_status`.
+        buyer:
+          allOf:
+            - $ref: "#/components/schemas/Buyer"
+          description: |
+            Fiche client du répertoire SFEC. N'est jamais renvoyée pour les
+            factures certifiées par API, celles-ci n'étant pas rattachées à une
+            fiche client. Utilisez les champs `buyer_*` à plat.
+
+    InvoiceItem:
+      type: object
+      description: |
+        Ligne de facture, restituée telle que l'ERP l'a transmise à la
+        certification. Aucune clé n'est garantie : les clés présentes varient
+        d'une ligne à l'autre et d'une facture à l'autre. Traitez chacune comme
+        facultative.
+      properties:
+        designation:
+          type: string
+          description: Nom du produit ou service
+          example: iphones 16
+        type:
+          type: string
+          enum:
+            - product
+            - service
+          description: Type d'article
+          example: product
+        quantity:
+          type: number
+          description: Quantité vendue
+          example: 12
+        unit_price:
+          type: number
+          description: Prix unitaire hors taxe
+          example: 720
+        subtotal:
+          type: number
+          description: Montant HT de l'article, remise ligne déjà déduite
+          example: 8640
+        discount_amount:
+          type: number
+          description: Remise appliquée sur cet article
+          example: 0
+        reduction_type:
+          type: string
+          description: Nature de la remise, par exemple `commercial`
+          example: commercial
+        amount_after_discount:
+          type: number
+          description: Montant HT après remise (hors taxe)
+          example: 8640
+        net_amount:
+          type: number
+          description: Montant TTC de la ligne, remise et taxe incluses
+          example: 10195.2
+        tax_rate:
+          type: string
+          enum:
+            - "0"
+            - "5"
+            - "18"
+          description: Taux de TVA applicable
+          example: "18"
+        tax_amount:
+          type: number
+          description: Montant de taxe pour cet article
+          example: 1555.2
+        total_amount:
+          type: number
+          description: Montant TTC de la ligne
+          example: 10195.2
+        classification_code:
+          type: string
+          nullable: true
+          description: Code de classification douanière ou fiscale
+        is_debours:
+          type: boolean
+          nullable: true
+          description: >-
+            Marque une ligne de débours : somme avancée au nom et pour le
+            compte du client, refacturée à l'identique, hors champ de TVA et
+            hors chiffre d'affaires. Absent ou `false` sur une ligne
+            commerciale ordinaire.
+
+    Buyer:
+      type: object
+      description: |
+        Fiche client du répertoire SFEC. N'est jamais renvoyée pour les factures
+        certifiées par API : celles-ci ne sont pas rattachées à une fiche client.
+        Utilisez les champs `buyer_*` à plat de l'objet facture.
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identifiant unique du client
+        niu:
+          type: string
+          description: NIU du client
+        name:
+          type: string
+          description: Nom ou raison sociale du client
+        buyer_type:
+          type: string
+          description: Type de client
+        rib:
+          type: string
+          nullable: true
+          description: RIB du client
+        iban:
+          type: string
+          nullable: true
+          description: IBAN du client
+        address:
+          type: string
+          nullable: true
+          description: Adresse du client
+        phone:
+          type: string
+          nullable: true
+          description: Téléphone du client
+        is_taxable:
+          type: boolean
+          description: Client assujetti
+        tax_residency_id:
+          type: integer
+          description: Identifiant de la résidence fiscale
+        regime_imposition:
+          type: string
+          nullable: true
+          description: Régime d'imposition
+
+    StatusInvoice:
+      type: object
+      properties:
+        status_id:
+          type: integer
+          description: Identifiant du statut
+          example: 3
+        name:
+          type: string
+          description: Nom du statut
+          example: Certified
+        description:
+          type: string
+          nullable: true
+          description: Libellé du statut
+          example: Invoice is certified
+
+    CertifyInvoiceRequest:
+      type: object
+      required:
+        - invoice_id
+        - invoice_type
+        - subtotal
+        - total_tax_t_amount
+        - total_tax_r_amount
+        - total_exempt_amount
+        - total_tax_amount
+        - discount_amount
+        - amount_due
+        - total_line_discount_amount
+        - additional_cent_tax
+        - electronic_stamp_duty
+        - total_amount
+        - currency
+        - recipient_type
+        - is_recipient_taxable
+        - items
+      description: |
+        Schéma de requête pour la certification d'une facture.
+        Les champs requis varient selon le type de facture et le type de destinataire.
+        - delivery_address et transaction_location sont optionnels (max 255 caractères), quel que soit le type de facture
+        - payment_method est optionnel, quel que soit le type de facture
+        - Pour creditNote : external_credit_note_number et original_sfec_invoice_number sont requis
+        - Pour creditNote : reference_invoice_id est requis et doit référencer une facture de vente certifiée existante
+        - Pour creditNoteOnAccount : reference_invoice_id est requis et non vide, mais n'est pas contraint à référencer une facture de vente certifiée ; le SFEC ne vérifie ni son existence ni son statut, seulement son unicité parmi les avoirs sur compte du contribuable
+        - recipient_name est requis pour business, government et foreign
+        - recipient_niu est requis pour business (16 ou 17 caractères), facultatif pour government
+        - recipient_phone, recipient_email et recipient_address sont requis pour government et foreign
+      properties:
+        invoice_id:
+          type: string
+          description: "Identifiant unique de la facture (ex: INV-2025-12)"
+          example: INV-2025-12
+        invoice_type:
+          type: string
+          enum:
+            - salesInvoice
+            - creditNote
+            - creditNoteOnAccount
+          description: Type de facture
+          example: salesInvoice
+        invoice_subject:
+          type: string
+          maxLength: 100
+          nullable: true
+          description: Sujet ou description de la facture
+          example: Vente matériel informatique
+        invoice_due_date:
+          type: string
+          format: date-time
+          nullable: true
+          description: Date d'échéance au format ISO 8601
+          example: "2025-02-15T00:00:00Z"
+        reference_invoice_id:
+          type: string
+          nullable: true
+          description: |
+            Référence de l'avoir. Obligatoire pour `creditNote` et
+            `creditNoteOnAccount`.
+
+            - `creditNote` : doit référencer une facture de vente
+              (`salesInvoice`) certifiée et existante dans le SFEC.
+            - `creditNoteOnAccount` : doit être renseigné et non vide, mais
+              n'est pas contraint à référencer une facture de vente certifiée.
+              Le SFEC ne vérifie ni son existence ni son statut.
+        sciet:
+          type: string
+          maxLength: 50
+          nullable: true
+          description: Numéro SCiET (identifiant interne SFEC)
+          example: SFEC-API-001
+        terminal_identifier:
+          type: string
+          maxLength: 100
+          nullable: true
+          description: ID du terminal ou POS utilisé
+          example: API-TERMINAL-001
+        subtotal:
+          type: number
+          description: Montant hors taxe total
+          example: 11280
+        total_tax_t_amount:
+          type: number
+          description: Total de la TVA collectée
+          example: 2030.4
+        total_tax_r_amount:
+          type: number
+          description: Total des retenues fiscales
+          example: 0
+        total_exempt_amount:
+          type: number
+          description: Montant total exonéré
+          example: 0
+        total_tax_amount:
+          type: number
+          description: Total global des taxes
+          example: 2030.4
+        discount_amount:
+          type: number
+          description: Remise globale appliquée
+          example: 0
+        total_line_discount_amount:
+          type: number
+          description: Total des remises ligne à ligne
+          example: 2000
+        additional_cent_tax:
+          type: number
+          description: Taxe additionnelle en centimes
+          example: 0
+        electronic_stamp_duty:
+          type: number
+          description: Timbre fiscal électronique
+          example: 0
+        total_amount:
+          type: number
+          description: Montant global TTC
+          example: 13310.4
+        amount_due:
+          type: number
+          description: >-
+            Montant total à payer. Reste strictement commercial : n'inclut
+            jamais total_debours. Le net réellement dû est
+            amount_due + total_debours, calculé à l'affichage.
+          example: 13310.4
+        total_debours:
+          type: number
+          nullable: true
+          description: >-
+            Total des débours (sommes avancées au nom et pour le compte du
+            client, refacturées à l'identique) : hors champ de TVA, hors
+            chiffre d'affaires. Optionnel — omettre si la facture n'en
+            comporte pas.
+          example: 0
+        currency:
+          type: string
+          enum:
+            - XAF
+            - USD
+            - EUR
+          default: XAF
+          description: Code de devise
+          example: XAF
+        recipient_type:
+          type: string
+          enum:
+            - business
+            - individual
+            - government
+            - foreign
+          description: Type du destinataire
+          example: business
+        recipient_name:
+          type: string
+          maxLength: 100
+          nullable: true
+          description: |
+            Nom ou raison sociale du destinataire.
+            Requis pour business, government et foreign.
+          example: Test Buyer Company
+        recipient_niu:
+          type: string
+          maxLength: 20
+          nullable: true
+          description: |
+            Numéro d'identification fiscale du destinataire.
+            Doit être de 16 ou 17 caractères. Requis pour business, facultatif pour government.
+          example: BUYER123456789
+        recipient_rccm:
+          type: string
+          maxLength: 100
+          nullable: true
+          description: |
+            Numéro RCCM du destinataire, affiché tel quel dans le bloc Client de la facture.
+            Optionnel pour tous les types de destinataire. Hors signature de certification.
+          example: CG-BZV-2025-B-001
+        recipient_address:
+          type: string
+          maxLength: 250
+          nullable: true
+          description: |
+            Adresse physique complète.
+            Requis pour government et foreign.
+          example: 123 Buyer Street, Brazzaville
+        recipient_phone:
+          type: string
+          nullable: true
+          description: |
+            Numéro de téléphone du destinataire.
+            Requis pour government et foreign.
+          example: "+237123456789"
+        recipient_email:
+          type: string
+          format: email
+          maxLength: 250
+          nullable: true
+          description: |
+            Adresse e-mail du destinataire.
+            Doit être valide si fourni. Requis pour government et foreign.
+          example: contact@buyer.com
+        is_recipient_taxable:
+          type: boolean
+          description: Indique si le destinataire est assujetti à la TVA
+          example: true
+        delivery_address:
+          type: string
+          nullable: true
+          maxLength: 255
+          description: |
+            Adresse de livraison. Optionnelle pour tous les types de facture.
+            Une valeur de plus de 255 caractères est rejetée avec le code `INVALID_LENGTH`.
+          example: 12 Avenue de la Paix, Brazzaville
+        transaction_location:
+          type: string
+          nullable: true
+          maxLength: 255
+          description: |
+            Lieu de la transaction. Optionnel pour tous les types de facture.
+            Une valeur de plus de 255 caractères est rejetée avec le code `INVALID_LENGTH`.
+          example: Brazzaville
+        payment_method:
+          type: string
+          nullable: true
+          enum:
+            - bank_transfer
+            - card
+            - cash
+            - mobile_money
+            - cheque
+            - credit
+          description: Méthode de paiement. Optionnel.
+          example: bank_transfer
+        payment_reference:
+          type: string
+          maxLength: 100
+          nullable: true
+          description: Référence du paiement
+          example: PAY-2025-001
+        payment_date:
+          type: string
+          format: date-time
+          nullable: true
+          description: Date du paiement au format ISO 8601
+          example: "2025-01-15T14:30:00Z"
+        notes:
+          type: string
+          maxLength: 500
+          nullable: true
+          description: Notes additionnelles
+          example: Facture API pour test d'intégration
+        items:
+          type: array
+          minItems: 1
+          description: Liste des articles de la facture
+          items:
+            $ref: "#/components/schemas/CertifyInvoiceItem"
+        logo_img:
+          type: string
+          nullable: true
+          description: Logo de l'entreprise en base64
+        seller_bank_iban:
+          type: string
+          nullable: true
+          description: IBAN de la banque du vendeur
+        seller_bank_rib:
+          type: string
+          nullable: true
+          description: RIB de la banque du vendeur
+        seller_address:
+          type: string
+          maxLength: 250
+          nullable: true
+          description: Adresse du vendeur
+        seller_tax_regime:
+          type: string
+          nullable: true
+          description: Régime fiscal du vendeur
+        recipient_rib:
+          type: string
+          maxLength: 20
+          nullable: true
+          description: RIB du destinataire
+        recipient_iban:
+          type: string
+          maxLength: 20
+          nullable: true
+          description: IBAN du destinataire
+        recipient_tax_residence:
+          type: string
+          maxLength: 255
+          nullable: true
+          description: Résidence fiscale du destinataire
+        recipient_tax_regime:
+          type: string
+          maxLength: 255
+          nullable: true
+          description: Régime fiscal du destinataire
+        cashier_name:
+          type: string
+          maxLength: 100
+          nullable: true
+          description: Nom du caissier
+        external_credit_note_number:
+          type: string
+          maxLength: 100
+          nullable: true
+          description: |
+            Numéro d'avoir externe.
+            Requis pour creditNote.
+        original_sfec_invoice_number:
+          type: string
+          maxLength: 100
+          nullable: true
+          description: |
+            Numéro de facture SFEC originale.
+            Requis pour creditNote.
+
+    CertifyInvoiceItem:
+      type: object
+      required:
+        - designation
+        - type
+        - unit_price
+        - quantity
+        - subtotal
+        - discount_amount
+        - net_amount
+        - tax_rate
+        - tax_amount
+        - total_amount
+      properties:
+        designation:
+          type: string
+          minLength: 1
+          description: Nom du produit ou service
+          example: iPhone 16 Pro
+        classification_code:
+          type: string
+          nullable: true
+          description: Code de classification (C01, S01, etc.)
+          example: C01
+        type:
+          type: string
+          enum:
+            - product
+            - service
+          description: Type d'article
+          example: product
+        unit_price:
+          type: number
+          minimum: 1
+          description: Prix unitaire hors taxe
+          example: 720
+        quantity:
+          type: number
+          minimum: 1
+          description: Quantité vendue
+          example: 6
+        subtotal:
+          type: number
+          description: Montant HT de l'article, remise ligne déjà déduite
+          example: 3320
+        discount_amount:
+          type: number
+          description: Remise appliquée sur cet article
+          example: 1000
+        amount_after_discount:
+          type: number
+          description: |
+            Montant HT après remise (hors taxe). Optionnel : si omis, vaut 0
+            côté serveur — ce qui peut fausser le tri déterministe des lignes
+            en cas de désignations identiques. Fortement recommandé.
+          example: 3320
+        net_amount:
+          type: number
+          description: Montant TTC de la ligne, remise et taxe incluses
+          example: 3917.6
+        tax_rate:
+          type: string
+          description: Taux de TVA applicable (0, 18, etc.)
+          example: "18"
+        tax_amount:
+          type: number
+          description: Montant de taxe pour cet article
+          example: 597.6
+        total_amount:
+          type: number
+          description: Montant TTC de la ligne
+          example: 3917.6
+        is_debours:
+          type: boolean
+          nullable: true
+          description: >-
+            Marque cette ligne comme un débours : somme avancée au nom et
+            pour le compte du client, refacturée à l'identique, hors champ
+            de TVA et hors chiffre d'affaires. Optionnel — omettre ou `false`
+            pour une ligne commerciale ordinaire.
+          example: false
+
+    CertificationResponse:
+      type: object
+      description: |
+        Réponse de certification. Les sept champs sont toujours renseignés.
+
+        `certification_number` et `identifier` ne sont pas des identifiants
+        distincts : ce sont des alias, respectivement de `signature` et de
+        `short_signature`.
+      required:
+        - certification_number
+        - signature
+        - short_signature
+        - identifier
+        - invoice_number
+        - qr_code
+        - certification_date
+      properties:
+        signature:
+          type: string
+          description: Signature de certification, 64 caractères hexadécimaux minuscules
+          example: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+        certification_number:
+          type: string
+          description: Valeur identique à `signature`
+          example: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+        short_signature:
+          type: string
+          description: Vingt premiers caractères de la signature, en majuscules
+          example: A1B2C3D4E5F60718293A
+        identifier:
+          type: string
+          description: Valeur identique à `short_signature`
+          example: A1B2C3D4E5F60718293A
+        invoice_number:
+          type: string
+          description: Numéro de facture, repris de l'`invoice_id` transmis
+          example: AV-2026-000042
+        certification_date:
+          type: string
+          format: date-time
+          description: Horodatage de la certification, au format RFC 3339
+          example: "2026-07-28T14:33:35Z"
+        qr_code:
+          type: string
+          description: QR code de la facture, en data URI PNG encodé en base64
+          example: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEA...
+
+    ErrorResponse:
+      type: object
+      description: |
+        Forme d'erreur par défaut, utilisée par tous les codes sauf les erreurs
+        de validation de la certification. Le corps ne contient que `message` :
+        il n'y a ni champ `error` ni champ `details`.
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          description: Message d'erreur
+          example: API key is required
+
+    ValidationErrorResponse:
+      type: object
+      description: |
+        Corps spécifique aux échecs de validation de `POST /api/v1/invoices`,
+        renvoyé avec un code `400`.
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          description: Toujours `Validation failed`
+          example: Validation failed
+        errors:
+          type: array
+          description: Erreurs bloquantes, une entrée par champ fautif
+          items:
+            $ref: "#/components/schemas/ValidationIssue"
+        warnings:
+          type: array
+          description: Avertissements non bloquants
+          items:
+            $ref: "#/components/schemas/ValidationIssue"
+
+    ValidationIssue:
+      type: object
+      properties:
+        field:
+          type: string
+          description: Champ concerné
+          example: recipient_name
+        code:
+          type: string
+          enum:
+            - REQUIRED
+            - INVALID_VALUE
+            - INVALID_FORMAT
+            - INVALID_LENGTH
+          description: Code d'erreur
+          example: REQUIRED
+        message:
+          type: string
+          description: Message lisible
+          example: recipient_name is required
