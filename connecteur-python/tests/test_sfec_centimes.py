@@ -23,6 +23,8 @@ def _invoice(lignes, **kw):
         "type_doc": "vente",
         "nom_tiers": "Client Test",
         "recipient_niu": "M0000000000000001",
+        "recipient_phone": "+242060000000",
+        "recipient_email": "client@example.com",
         "montant_ht": sum(l["montant_ht"] for l in lignes),
         "montant_tva": sum(l.get("montant_tva", 0) for l in lignes),
         "montant_ttc": sum(l.get("montant_ttc", 0) for l in lignes),
@@ -354,6 +356,8 @@ def test_avoir_negatif_devient_credit_note_positif():
         "original_sfec_invoice_number": "CG-P1",
         "nom_tiers": "Client Test",
         "recipient_niu": "M0000000000000001",
+        "recipient_phone": "+242060000000",
+        "recipient_email": "client@example.com",
         "lignes": [{
             "quantite": -1, "prix_unitaire": 1000,
             "montant_ht": -1000, "montant_tva": -180,

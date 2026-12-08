@@ -10,7 +10,7 @@ import functools
 import logging
 
 from flask import Blueprint, jsonify, render_template, request, send_file
-from app.config.manager import get_config
+from app.config.manager import auto_certify_enabled, get_config, get_sfec_credentials
 from app.domain import invoices as invoice_engine, pdf as pdf_generator, pos as pos_engine
 from app.domain.invoice_print_data import enrich_invoice_for_print
 from app.integration.sage.database import reset_sfec_monitor
@@ -32,6 +32,9 @@ def billing_page():
     stats = invoice_engine.count_invoices()
     bi_stats = sync_bidirectional.get_sync_stats()
     sage_pull_days = get_config().get("db", {}).get("sage_pull_days", 7)
+    sfec_cfg = get_config().get("sfec", {})
+    sfec_creds = get_sfec_credentials(sfec_cfg)
+    sfec_ready = bool(sfec_cfg.get("enabled")) and bool(sfec_creds["api_key"])
 
     statut_opts = ('<option value="">Tous</option><option value="brouillon">Brouillon</option>'
                    '<option value="valide">Validee</option><option value="a_comptabiliser">A comptabiliser</option>'
@@ -49,6 +52,8 @@ def billing_page():
         mois_tva=stats.get("mois_tva", 0), mois_ttc=stats.get("mois_ttc", 0),
         statut_opts=statut_opts, source_opts=source_opts,
         sage_pull_days=sage_pull_days,
+        auto_certify=auto_certify_enabled(sfec_cfg), sfec_ready=sfec_ready,
+        sfec_env=sfec_creds["environment"],
         last_sync=bi_stats.get("last_sync", "jamais")[:19].replace("T", " ") if bi_stats.get("last_sync") else "jamais",
     ))
 

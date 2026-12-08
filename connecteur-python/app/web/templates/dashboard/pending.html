@@ -1,7 +1,19 @@
 
 <div class="card"><h2>En attente de certification SFEC ({{ count }})</h2>{{ sfec_warn | safe }}
 <p style="font-size:13px;color:#94a3b8;margin-bottom:12px">{{ val_count }} facture(s) a comptabiliser (DO_Statut=2)</p>
-<table><thead><tr><th>Numero</th><th>Date</th><th>Tiers</th>
+<div style="margin-bottom:10px">
+{% if auto_certify %}<span class="badge badge-ok">Certification automatique : activee</span>
+{% else %}<span class="badge badge-warn">Certification automatique : desactivee</span>
+<span style="font-size:12px;color:#94a3b8">Cochez les factures a certifier puis lancez la certification de la selection.</span>{% endif %}
+</div>
+<div class="batch-bar" data-scope="#tbl-pending">
+<button type="button" class="btn btn-sm btn-success batch-go" disabled onclick="certifySelection()"{% if not sfec_configured %} title="SFEC non utilisable"{% endif %}><span>Certifier la selection (<span class="batch-count">0</span>)</span></button>
+<button type="button" class="btn btn-sm" onclick="batchClear('#tbl-pending')">Effacer la selection</button>
+<span style="font-size:12px;color:#94a3b8">Environnement SFEC : <b>{{ 'Sandbox (test)' if sfec_env == 'sandbox' else 'Production' }}</b> &middot; une facture apres l'autre</span>
+</div>
+<table id="tbl-pending"><thead><tr>
+<th class="batch-cell"><input type="checkbox" class="batch-master" onchange="batchToggleAll(this,'#tbl-pending')" aria-label="Tout selectionner"{% if not sfec_configured %} disabled{% endif %}></th>
+<th>Numero</th><th>Date</th><th>Tiers</th>
 <th style="text-align:right">Montant TTC</th><th>Motif</th><th>Action</th></tr></thead>
 <tbody>{{ rows | safe }}{{ empty | safe }}</tbody></table>
 {% if count > 100 %}
@@ -11,13 +23,21 @@
 <div>{% if has_next %}<a class="btn btn-sm" href="{{ url_for('dashboard.pending_page', page=page + 1, mpage=monitor_page) }}">Suivant</a>{% endif %}</div>
 </div>
 {% endif %}
-<div id="cert-status" style="margin-top:12px"></div></div>
+<div id="cert-status" style="margin-top:12px"></div>
+<div id="batch-status-pending"></div></div>
 
 <div class="card" style="margin-top:16px"><h2>Factures a surveiller ({{ anomalies_count }})</h2>
 <p style="font-size:13px;color:#94a3b8;margin-bottom:12px">Factures non reconstructibles ou rejetees par SFEC. Le motif est conserve ; « Relancer » remet le statut a vide pour un seul passage.</p>
-<table><thead><tr><th>Numero</th><th>Date facture</th><th>Detecte le</th><th>Motif</th>
+<div class="batch-bar" data-scope="#tbl-monitor">
+<button type="button" class="btn btn-sm btn-success batch-go" disabled onclick="relancerSelection()"{% if not sfec_configured %} title="SFEC non utilisable"{% endif %}><span>Relancer la selection (<span class="batch-count">0</span>)</span></button>
+<button type="button" class="btn btn-sm" onclick="batchClear('#tbl-monitor')">Effacer la selection</button>
+</div>
+<table id="tbl-monitor"><thead><tr>
+<th class="batch-cell"><input type="checkbox" class="batch-master" onchange="batchToggleAll(this,'#tbl-monitor')" aria-label="Tout selectionner"{% if not sfec_configured %} disabled{% endif %}></th>
+<th>Numero</th><th>Date facture</th><th>Detecte le</th><th>Motif</th>
 <th style="text-align:right">Montant TTC</th><th>Action</th></tr></thead>
 <tbody>{{ anomaly_rows | safe }}{{ anomaly_empty | safe }}</tbody></table>
+<div id="batch-status-monitor"></div>
 {% if anomalies_count > 100 %}
 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
 <div>{% if monitor_has_prev %}<a class="btn btn-sm" href="{{ url_for('dashboard.pending_page', page=page, mpage=monitor_page - 1) }}">Precedent</a>{% endif %}</div>
@@ -28,6 +48,24 @@
 </div>
 
 <script>
+var SFEC_ENV_LABEL={{ ('Sandbox (test)' if sfec_env == 'sandbox' else 'Production') | tojson }};
+function _selectedItems(scope){
+return batchChecked(scope).map(function(cb){return {id:cb.value,numero:cb.getAttribute("data-numero")||cb.value,label:cb.getAttribute("data-numero")||cb.value};});
+}
+function certifySelection(){
+var items=_selectedItems("#tbl-pending");
+batchLaunch({items:items,statusId:"batch-status-pending",verb:"Certification",
+confirmText:"Certifier "+items.length+" facture(s) sur SFEC ("+SFEC_ENV_LABEL+") ?\nLa certification est definitive.",
+runOne:function(it){return api("POST","/api/sfec/certify",{invoice_id:it.id}).then(batchResultOf);},
+onDone:function(st){batchAfter(st,"batch-status-pending");}});
+}
+function relancerSelection(){
+var items=_selectedItems("#tbl-monitor");
+batchLaunch({items:items,statusId:"batch-status-monitor",verb:"Relance",
+confirmText:"Relancer "+items.length+" facture(s) a surveiller ("+SFEC_ENV_LABEL+") ?\nLe statut est remis a vide puis la certification est tentee.",
+runOne:function(it){return api("POST","/api/sfec/relancer",{numero:it.numero}).then(batchResultOf);},
+onDone:function(st){batchAfter(st,"batch-status-monitor");}});
+}
 function certifySingle(id){
 document.getElementById("cert-status").textContent="Certification en cours...";
 api("POST","/api/sfec/certify",{invoice_id:id}).then(function(d){

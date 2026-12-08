@@ -129,7 +129,9 @@ Index `(ticket_id)`, `(ticket_id, numero_ligne)`, `(product_id)`.
   `items[]` (`designation`, `type` product/service, `unit_price`, `quantity`, `subtotal`,
   `discount_amount`, `net_amount`, `tax_rate` "0"/"5"/"18", `tax_amount`, `total_amount`),
   `taxpayer_niu` (≤ 20 car.), `reference_invoice_id` (avoir uniquement), `recipient_niu`
-  (**16-17 car. requis** pour business/government), `recipient_rccm/phone/email/address` (requis si government/foreign).
+  (**16-17 car. requis** pour business, facultatif pour government), `recipient_phone` et
+  `recipient_email` (**requis pour business/government/foreign depuis le 2026-12-04**, email au
+  format valide), `recipient_rccm/address` (optionnels en pratique).
 - Validation : montants > 0, `total = subtotal − remises + TVA + centime + timbre` (tolérance 0.01),
   avoir ⇒ origine requise.
 - Réponse : `signature` (64 hex), `short_signature` (20), `qr_code` (PNG data-URI), `certification_date`.

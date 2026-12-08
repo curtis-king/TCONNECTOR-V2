@@ -165,6 +165,8 @@ def test_niu_valide_est_normalise_et_transmis():
         nom_tiers="Entreprise OBAMA",
         recipient_type_raw="business",
         recipient_niu=" cg 123456789012345 ",
+        recipient_phone="+242060000000",
+        recipient_email="client@example.com",
     ))
 
     assert payload["recipient_niu"] == "CG123456789012345"

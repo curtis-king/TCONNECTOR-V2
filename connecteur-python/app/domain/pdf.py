@@ -328,20 +328,12 @@ def barcode_svg(value):
     return svg[start:] if start >= 0 else ""
 
 
-# Logos livres avec l'application (suivis par Git) : app/web/static/branding/
-BRANDING_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "static", "branding")
-_DEFAULT_IMAGES = {
-    "logo_file_name": "logo.png",   # logo d'en-tete (facture + ticket)
-    "footer_logo": "yeshi.png",     # logo du groupe dans le bandeau de bas de facture
-}
-
-
 def company_image_path(company, key):
     """Chemin d'une image societe (logo d'en-tete, logo du bandeau de pied).
 
-    Le chemin de config.json est prioritaire (relatif = depuis le dossier de
-    l'application) ; sinon on prend le fichier par defaut de BRANDING_DIR.
+    Le chemin vient de config.json (relatif = depuis le dossier de l'application).
+    Aucun logo n'est livre par defaut : sans configuration, la facture affiche le
+    nom de la societe plutot que le logo d'une autre entreprise.
     """
     path = (company.get(key) or "").strip()
     if path and not os.path.isabs(path):
@@ -351,10 +343,7 @@ def company_image_path(company, key):
             os.path.join(base_dir(), "app", "web", "static", os.path.basename(path)),
         ]
         path = next((c for c in candidates if os.path.exists(c)), candidates[0])
-    if path and os.path.exists(path):
-        return path
-    default = os.path.join(BRANDING_DIR, _DEFAULT_IMAGES.get(key, ""))
-    return default if _DEFAULT_IMAGES.get(key) and os.path.exists(default) else ""
+    return path if path and os.path.exists(path) else ""
 
 
 def image_data_uri(path):
@@ -457,9 +446,8 @@ def _invoice_styles():
 
 # Icones des coordonnees du bandeau (police ZapfDingbats en PDF)
 _FOOTER_ICONS = (("phone", "☎"), ("email", "✉"), ("address", "➤"), ("website", "❂"))
-# Couleurs de la charte (releves sur le logo Bernabe)
-FOOTER_NAVY = "#253364"
-FOOTER_RED = "#ed283a"
+# Texte du bandeau : gris fonce neutre ; le filet reprend la couleur d'accent de la societe.
+FOOTER_TEXT = "#222222"
 
 
 def _footer_markup(text):
@@ -468,44 +456,84 @@ def _footer_markup(text):
     return "".join("<b>{}</b>".format(p) if i % 2 else p for i, p in enumerate(parts))
 
 
-# Texte du bandeau de bas de facture (fixe, repris de la facture d'origine).
-# '**...**' = gras.
-FOOTER_SLOGAN = "DONNONS AUX HOMMES DES SOLUTIONS POUR BÂTIR L'AVENIR"
-FOOTER_SITES = (
-    {"name": "Pointe noire",
-     "phone": "(+242) 05 057 69 57",
-     "email": "commercial-cng@bernabeafrique.com",
-     "address": "Avenue Marien Ngouabi KM4, BP 1105",
-     "website": "www.bernabeafrique.com"},
-    {"name": "Brazzaville",
-     "phone": "(+242) 05 695 39 94 / 05 539 60 46",
-     "email": "ali.ibrahim@alucongo.com",
-     "address": "2 TER.AV. de la BASE, BATIGNOLLES 12, Avenue de l'OUA"},
-)
-FOOTER_LEGAL = (
-    "**Alucongo bernabe**, S.A. avec conseil d'administration au capital de : 670 560 000 XAF",
-    "**-NIU :** M21000000170449Z",
-    "**RCCM :** CG-PNR-01-1959-B14-00008   **Régime d'imposition :** Réel normal / UGE PNR",
-)
-FOOTER_BANKS = (
-    "Banque Postale : 30019 01000 10819 350005 - Clé 81",
-    "BGFI Bank : 30008 03200 41003 469011 - Clé 90",
-    "BCI : 30013 02000 37107 019111 - Clé 68",
-)
-
-
 def _footer_site(site):
     lines = [{"icon": icon, "text": str(site[key])} for key, icon in _FOOTER_ICONS if site.get(key)]
     return {"name": site.get("name", ""), "lines": lines}
 
 
+def _text_lines(value):
+    return [l.strip() for l in str(value or "").splitlines() if l.strip()]
+
+
+def footer_sites_to_text(sites):
+    """Sites -> texte editable : une ligne `Nom | telephone | email | adresse | site web`."""
+    return "\n".join(" | ".join(str(s.get(k, "")) for k in
+                                ("name", "phone", "email", "address", "website")).rstrip(" |")
+                     for s in sites)
+
+
+def footer_sites_from_text(text):
+    keys = ("name", "phone", "email", "address", "website")
+    sites = []
+    for line in _text_lines(text):
+        parts = [p.strip() for p in line.split("|")]
+        sites.append({k: parts[i] for i, k in enumerate(keys) if i < len(parts) and parts[i]})
+    return sites
+
+
+def footer_texts(company):
+    """Textes du bandeau de bas de facture, tels qu'edites dans /config.
+
+    Chaque bloc vient de `company.footer_*` s'il est renseigne (meme vide : le
+    bloc est alors masque) ; sinon il est derive des informations societe de
+    /config (nom, NIU, RCCM, regime, banque, telephone, adresse, site web).
+    Aucun texte n'est ecrit en dur : le pied de page ne peut donc jamais
+    afficher les coordonnees d'une autre entreprise.
+    """
+    company = company or {}
+    derived = footer_defaults(company)
+    return {key: (derived[key] if company.get("footer_" + key) is None
+                  else str(company.get("footer_" + key)))
+            for key in ("slogan", "sites", "legal", "banks")}
+
+
+def footer_defaults(company):
+    """Pied de page derive des informations societe (valeurs de repli)."""
+    company = company or {}
+    get = lambda k: str(company.get(k) or "").strip()  # noqa: E731
+    sites_line = " | ".join([get("city"), get("phone"), get("email"),
+                             get("address"), get("website")]).rstrip(" |")
+    legal = []
+    head = get("name")
+    if head:
+        if get("legal_form"):
+            head = "{} {}".format(head, get("legal_form"))
+        legal.append("**{}**".format(head) + (
+            " au capital de : {} XAF".format(get("capital")) if get("capital") else ""))
+    if get("tax_number"):
+        legal.append("**NIU :** {}".format(get("tax_number")))
+    rccm = []
+    if get("rc_number"):
+        rccm.append("**RCCM :** {}".format(get("rc_number")))
+    if get("tax_regime"):
+        rccm.append("**Régime d'imposition :** {}".format(get("tax_regime")))
+    if rccm:
+        legal.append("   ".join(rccm))
+    bank = " - ".join(p for p in (get("bank_name"), get("bank_account"), get("bank_iban")) if p)
+    return {"slogan": get("slogan"),
+            "sites": sites_line if sites_line.replace("|", "").strip() else "",
+            "legal": "\n".join(legal),
+            "banks": bank}
+
+
 def invoice_footer(company):
-    """Bandeau societe du bas de facture : texte fixe (FOOTER_*) + logo du groupe."""
+    """Bandeau societe du bas de facture : textes de /config (repli FOOTER_*) + logo du groupe."""
+    texts = footer_texts(company)
     return {
-        "slogan": FOOTER_SLOGAN,
-        "sites": [_footer_site(s) for s in FOOTER_SITES],
-        "legal": [_footer_markup(l) for l in FOOTER_LEGAL],
-        "banks": list(FOOTER_BANKS),
+        "slogan": texts["slogan"].strip(),
+        "sites": [_footer_site(s) for s in footer_sites_from_text(texts["sites"])],
+        "legal": [_footer_markup(l) for l in _text_lines(texts["legal"])],
+        "banks": _text_lines(texts["banks"]),
         "logo_path": company_image_path(company, "footer_logo"),
     }
 
@@ -520,7 +548,9 @@ def _invoice_footer_painter(company, width):
     if not footer:
         return 0, None
 
-    navy = colors.HexColor(FOOTER_NAVY)
+    navy = colors.HexColor(FOOTER_TEXT)
+    from app.domain.invoice_classique import accent_color
+    accent = colors.HexColor(accent_color(company))
     base = getSampleStyleSheet()["Normal"]
     txt = ParagraphStyle("FtTxt", parent=base, fontName="Helvetica", fontSize=5.3, leading=7.3,
                          textColor=navy)
@@ -566,7 +596,7 @@ def _invoice_footer_painter(company, width):
     band = Table([row], colWidths=[left_w, legal_w] + ([logo_w] if logo_w else []))
     band.setStyle(TableStyle(pad0 + [
         ("LEFTPADDING", (1, 0), (1, 0), 3*mm),
-        ("LINEBEFORE", (1, 0), (1, 0), 0.9, colors.HexColor(FOOTER_RED)),
+        ("LINEBEFORE", (1, 0), (1, 0), 0.9, accent),
         ("VALIGN", (-1, 0), (-1, 0), "MIDDLE"),
         ("ALIGN", (-1, 0), (-1, 0), "RIGHT"),
         ("BOTTOMPADDING", (0, 0), (-1, 0), 2*mm),
@@ -598,7 +628,7 @@ def _draw_non_conforme_watermark(canv, doc):
         logger.warning("Filigrane non conforme impossible: %s", e)
 
 
-def _make_numbered_canvas(paints, footer_h):
+def _make_numbered_canvas(paints, footer_h, page_label="Page {} / {}", page_y=None):
     """Canvas reportlab qui tamponne "Page x/N" et rejoue les peintures par page."""
     class _NumberedCanvas(_rl_canvas.Canvas):
         def __init__(self, *args, **kwargs):
@@ -625,8 +655,8 @@ def _make_numbered_canvas(paints, footer_h):
                     self.setFillColorRGB(0.15, 0.2, 0.3)
                     self.drawRightString(
                         self._pagesize[0] - 12*mm - 6,
-                        7*mm + footer_h + 1.5*mm,
-                        "Page {} / {}".format(idx, total))
+                        (7*mm + footer_h + 1.5*mm) if page_y is None else page_y,
+                        page_label.format(idx, total))
                     self.restoreState()
                 except Exception as e:  # noqa: BLE001
                     logger.warning("Pagination impossible: %s", e)
@@ -681,6 +711,10 @@ def generate_invoice_pdf(invoice, output_path=None, non_conforme=False, mention=
         return None
 
     company = _get_company()
+    from app.domain import invoice_classique
+    if invoice_classique.is_classique(company):
+        return _generate_invoice_pdf_classique(
+            invoice, company, output_path, non_conforme, mention)
     st = _invoice_styles()
     type_doc = invoice.get("type_doc", "vente")
     numero = invoice.get("numero", "") or ""
@@ -1024,6 +1058,319 @@ def generate_invoice_pdf(invoice, output_path=None, non_conforme=False, mention=
         doc.build(elements, canvasmaker=canvas_cls)
     else:
         doc.build(elements)
+
+    if output_path:
+        return output_path
+    target.seek(0)
+    return target.read()
+
+
+
+# ---------------------------------------------------------------------------
+# Modele « classique » (factures FOMICO) : voir app.domain.invoice_classique
+# ---------------------------------------------------------------------------
+
+def classique_footer_data(company):
+    """Pied du modele classique : {contact, legal, banks} (None si tout est vide)."""
+    texts = footer_texts(company)
+    contact = []
+    for site in footer_sites_from_text(texts["sites"]):
+        for key in ("phone", "email", "address", "website"):
+            if site.get(key):
+                contact.append(site[key])
+    data = {"contact": contact,
+            "legal": [_footer_markup(l) for l in _text_lines(texts["legal"])],
+            "banks": _text_lines(texts["banks"])}
+    return data if (contact or data["legal"] or data["banks"]) else None
+
+
+def _classique_footer_painter(company, width, accent):
+    """Pied de page du modele classique : coordonnees a gauche, mentions legales
+    et banques centrees. Renvoie (hauteur reservee, onPage)."""
+    texts = footer_texts(company)
+    contact = []
+    for site in footer_sites_from_text(texts["sites"]):
+        for key in ("phone", "email", "address", "website"):
+            if site.get(key):
+                contact.append(site[key])
+    legal = _text_lines(texts["legal"])
+    banks = _text_lines(texts["banks"])
+    if not (contact or legal or banks):
+        return 0, None
+
+    base = getSampleStyleSheet()["Normal"]
+    small = ParagraphStyle("CqFt", parent=base, fontName="Helvetica", fontSize=6.6, leading=8.4)
+    centre = ParagraphStyle("CqFtC", parent=small, alignment=TA_CENTER)
+    left_w = 52*mm
+    mid_w = width - left_w - 26*mm
+
+    mid = [Paragraph(_footer_markup(l), centre) for l in legal]
+    mid += [Paragraph(_xml_escape(b), centre) for b in banks]
+    left = [Paragraph(_xml_escape(c), small) for c in contact]
+    table = Table([[left, mid, ""]], colWidths=[left_w, mid_w, 26*mm])
+    table.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+    ]))
+    _w, height = table.wrap(width, 60*mm)
+    height += 3*mm
+
+    def paint(canv, doc):
+        x = doc.leftMargin
+        table.wrapOn(canv, width, height)
+        table.drawOn(canv, x, 7*mm + 1*mm)
+        canv.saveState()
+        canv.setStrokeColor(colors.HexColor(accent))
+        canv.setLineWidth(0.8)
+        y = 7*mm + height
+        canv.line(x, y, x + width, y)
+        canv.restoreState()
+
+    return height + 1*mm, paint
+
+
+def _generate_invoice_pdf_classique(invoice, company, output_path=None,
+                                    non_conforme=False, mention=""):
+    """Facture A4 au modele « classique » (logo, titre souligne, bloc client
+    encadre, tableau a en-tete colore, mentions libres, encadre de totaux).
+
+    La certification SFEC (date, numero, QR) est conservee : elle est
+    obligatoire sur une facture certifiee.
+    """
+    from app.domain import invoice_classique as cq
+    from app.storage.db import cent_tax_rate
+
+    accent = cq.accent_color(company)
+    accent_c = colors.HexColor(accent)
+    type_doc = invoice.get("type_doc", "vente")
+    numero = invoice.get("numero", "") or ""
+    devise = (invoice.get("devise") or "XAF").upper()
+    esc = lambda v: _xml_escape(str(v if v is not None else ""))  # noqa: E731
+    black = colors.black
+
+    W = A4[0] - 24*mm - 12
+    footer_h, footer_paint = _classique_footer_painter(company, W, accent)
+    target = output_path or BytesIO()
+    doc = SimpleDocTemplate(target, pagesize=A4,
+                            leftMargin=12*mm, rightMargin=12*mm,
+                            topMargin=10*mm, bottomMargin=8*mm + footer_h,
+                            title="{} {}".format(DOC_TITLE_FACTURE, numero))
+    base = getSampleStyleSheet()["Normal"]
+
+    def ps(name, **kw):
+        kw.setdefault("fontName", "Helvetica")
+        kw.setdefault("fontSize", 8)
+        kw.setdefault("leading", kw["fontSize"] * 1.25)
+        return ParagraphStyle(name, parent=base, **kw)
+
+    s_txt = ps("CqTxt")
+    s_bold = ps("CqBold", fontName="Helvetica-Bold")
+    s_title = ps("CqTitle", fontName="Helvetica-Bold", fontSize=13, leading=16, alignment=TA_CENTER)
+    s_head = ps("CqHead", fontName="Helvetica-Bold", textColor=colors.white, alignment=TA_CENTER)
+    s_cell = ps("CqCell", fontName="Helvetica-Bold", fontSize=7.5)
+    s_cell_c = ps("CqCellC", fontName="Helvetica-Bold", fontSize=7.5, alignment=TA_CENTER)
+    s_cell_r = ps("CqCellR", fontName="Helvetica-Bold", fontSize=7.5, alignment=TA_RIGHT)
+    s_ment = ps("CqMent", fontName="Helvetica-BoldOblique", fontSize=7.5, alignment=TA_CENTER)
+    s_client = ps("CqClient", fontName="Helvetica-Bold", fontSize=9, leading=12, alignment=TA_CENTER)
+    s_client_ref = ps("CqClientRef", fontName="Helvetica-BoldOblique", fontSize=8)
+    s_tot_l = ps("CqTotL", fontName="Helvetica-Bold", fontSize=8, alignment=TA_CENTER,
+                 textColor=colors.white)
+    s_tot_v = ps("CqTotV", fontName="Helvetica-Bold", fontSize=9, alignment=TA_CENTER)
+    s_tot_ttc = ps("CqTotTtc", fontName="Helvetica-Bold", fontSize=9, alignment=TA_CENTER,
+                   textColor=accent_c)
+    elements = []
+
+    # ---- En-tete : logo + titre
+    logo_path = company_image_path(company, "logo_file_name")
+    logo = _fit_image(logo_path, 48*mm, 36*mm) if logo_path else None
+    if logo is not None:
+        logo.hAlign = "LEFT"
+        left_cell = [logo]
+    else:
+        left_cell = [Paragraph(esc(company.get("name", "")), ps("CqCo", fontName="Helvetica-Bold",
+                                                                  fontSize=12, leading=15))]
+    title = "AVOIR" if type_doc == "avoir" else "FACTURE"
+    title_cell = [Paragraph("<u>{} N° {}</u>".format(esc(title), esc(numero)), s_title)]
+    if type_doc == "avoir" and invoice.get("reference_invoice_id"):
+        title_cell.append(Paragraph(
+            "Avoir sur facture n° {}".format(esc(invoice["reference_invoice_id"])),
+            ps("CqAv", alignment=TA_CENTER)))
+    head = Table([[left_cell, title_cell]], colWidths=[W * 0.40, W * 0.60])
+    head.setStyle(TableStyle([
+        # numero de facture centre sur la hauteur du logo : meme ligne que le logo
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+    ]))
+    elements += [head, Spacer(1, 4*mm)]
+
+    # ---- Infos (gauche) / bloc client encadre (droite)
+    operateur = invoice_operator(invoice)
+    ref = invoice.get("reference", "") or numero
+    infos = Table([
+        [Paragraph("Date", s_bold), Paragraph(esc(fr_date_long(invoice.get("date_facture", ""))), s_bold)],
+        [Paragraph("Editée par", s_bold), Paragraph(esc(operateur), s_bold)],
+        [Paragraph("Réf:", s_bold), Paragraph(esc(ref), s_bold)],
+    ], colWidths=[20*mm, 42*mm])
+    infos.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
+                               ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                               ("TOPPADDING", (0, 0), (-1, -1), 1),
+                               ("BOTTOMPADDING", (0, 0), (-1, -1), 1)]))
+    client_cell = [Paragraph(esc(invoice.get("tiers_nom", "") or "-"), s_client)]
+    for extra in (invoice.get("tiers_adresse", ""),
+                  "NIU : {}".format(invoice["tiers_niu"]) if invoice.get("tiers_niu") else "",
+                  "Tél : {}".format(invoice["tiers_telephone"]) if invoice.get("tiers_telephone") else ""):
+        if extra:
+            client_cell.append(Paragraph(esc(extra), ps("CqClientSub", fontName="Helvetica-Bold",
+                                                         alignment=TA_LEFT)))
+    if invoice.get("tiers_code"):
+        client_cell.append(Spacer(1, 1.5*mm))
+        client_cell.append(Paragraph(
+            "<u>Référence Client : {}</u>".format(esc(invoice["tiers_code"])), s_client_ref))
+    client_box = Table([[client_cell]], colWidths=[W * 0.50])
+    client_box.setStyle(TableStyle([
+        ("BOX", (0, 0), (-1, -1), 1.0, black),
+        ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5), ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    block = Table([[infos, client_box]], colWidths=[W * 0.50, W * 0.50])
+    block.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (1, 0), (1, 0), "RIGHT"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+    ]))
+    elements += [block, Spacer(1, 6*mm)]
+
+    # ---- Tableau des lignes
+    lignes = invoice.get("lignes") or []
+    heads = ["Item", "Article", "Qté", "Unité", "Prix Net HT", "Montant Total Net HT"]
+    rows = [[Paragraph(h, s_head) for h in heads]]
+    for idx, l in enumerate(lignes, 1):
+        qte = _as_float(l.get("quantite", 1), 1)
+        pu = _as_float(l.get("prix_unitaire", 0))
+        brut = _as_float(l.get("subtotal", 0)) or qte * pu
+        remise = _as_float(l.get("discount_amount", 0)) or _as_float(l.get("remise_montant", 0))
+        montant = _as_float(l.get("montant_ht", 0))
+        if not montant and brut > 0:
+            montant = brut - remise
+        pu_net = (montant / qte) if qte else pu
+        designation = l.get("designation", "") or l.get("description", "") or ""
+        code = l.get("code_article", "") or l.get("code_produit", "") or ""
+        label = esc(designation) + ("<br/>{}".format(esc(code)) if code else "")
+        rows.append([
+            Paragraph(str(idx), s_cell_c),
+            Paragraph(label, s_cell),
+            Paragraph(_fmt_dec(qte, 0 if qte == int(qte) else 2), s_cell_c),
+            Paragraph(esc(l.get("unite", "") or "Unité"), s_cell_c),
+            Paragraph(_fmt_int(pu_net), s_cell_r),
+            Paragraph(_fmt_int(montant), s_cell_r),
+        ])
+    montant_ht = _as_float(invoice.get("montant_ht", 0))
+    if not lignes:
+        rows.append(["", Paragraph("Facture", s_cell), Paragraph("1", s_cell_c),
+                     Paragraph("Unité", s_cell_c), Paragraph(_fmt_int(montant_ht), s_cell_r),
+                     Paragraph(_fmt_int(montant_ht), s_cell_r)])
+    n_rows = len(rows) - 1
+    rows.append([""] * len(heads))
+    col_w = [12*mm, W - 12*mm - 16*mm - 20*mm - 28*mm - 34*mm, 16*mm, 20*mm, 28*mm, 34*mm]
+
+    def make_table(filler_h):
+        t = Table(rows, colWidths=col_w, repeatRows=1,
+                  rowHeights=[None] * (len(rows) - 1) + [filler_h])
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), accent_c),
+            ("BOX", (0, 0), (-1, -1), 0.8, black),
+            ("LINEAFTER", (0, 0), (-2, -1), 0.5, black),
+            ("VALIGN", (0, 0), (-1, 0), "MIDDLE"),
+            ("VALIGN", (0, 1), (-1, -1), "TOP"),
+            ("TOPPADDING", (0, 0), (-1, 0), 5), ("BOTTOMPADDING", (0, 0), (-1, 0), 5),
+            ("TOPPADDING", (0, 1), (-1, -1), 4), ("BOTTOMPADDING", (0, 1), (-1, -1), 3),
+            ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ]))
+        return t
+
+    # Le tableau est complete en dernier (voir plus bas) : il occupe tout l'espace
+    # libre et pousse le bloc « conditions / certification / totaux » contre le pied.
+    table_index = len(elements)
+    elements.append(None)
+
+    # ---- Mentions libres + renvoi aux CGV
+    mentions = cq.mention_lines(company)
+    if mentions:
+        mt = Table([[Paragraph("<u>{}</u>".format(esc(m)), s_ment)] for m in mentions],
+                   colWidths=[W])
+        mt.setStyle(TableStyle([
+            ("BOX", (0, 0), (-1, -1), 0.5, black), ("INNERGRID", (0, 0), (-1, -1), 0.5, black),
+            ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ]))
+        elements.append(mt)
+    elements += [Spacer(1, 3*mm),
+                 Paragraph("<i>{}</i>".format(cq.CONDITIONS_LINE), s_bold),
+                 Spacer(1, 2.5*mm)]
+
+    # ---- Certification SFEC (gauche) / encadre de totaux (droite)
+    sfec_num = invoice.get("sfec_num_certif") or invoice.get("sfec_certification_number", "")
+    sfec_date = invoice.get("sfec_date_certif") or invoice.get("sfec_certification_date", "")
+    sfec_qr = invoice.get("sfec_qr_code", "")
+    cert = [Paragraph("Date certification : <b>{}</b>".format(esc(fr_date_long(sfec_date))), s_txt),
+            Paragraph("Numéro certification : <b>{}</b>".format(esc(sfec_num)), s_txt)]
+    qr_buf = _decode_qr_image(sfec_qr) if sfec_qr else None
+    if qr_buf is not None:
+        cert += [Spacer(1, 1.5*mm), Image(qr_buf, width=22*mm, height=22*mm)]
+    elif sfec_qr:
+        cert.append(Paragraph("QR SFEC original non disponible — vérifier sur le portail SFEC", s_txt))
+
+    tva18 = _as_float(invoice.get("total_tax_t_amount", 0))
+    tva5 = _as_float(invoice.get("total_tax_r_amount", 0))
+    centime = _as_float(invoice.get("additional_cent_tax", 0))
+    timbre = _as_float(invoice.get("electronic_stamp_duty", 0))
+    montant_ttc = _as_float(invoice.get("montant_ttc", 0))
+    total_rows = cq.total_rows(company, devise, montant_ht, tva18, tva5, centime, timbre,
+                               montant_ttc, cent_rate=cent_tax_rate(),
+                               fmt=lambda x: _fmt_dec(x, 2))
+    tot_w = 88*mm
+    s_tot_neutral = ps("CqTotN", fontName="Helvetica-Bold", fontSize=8, alignment=TA_CENTER,
+                       textColor=black)
+    tdata = [[Paragraph(esc(lbl), s_tot_neutral if neutral else s_tot_l),
+              Paragraph(esc(val), s_tot_ttc if is_total else s_tot_v)]
+             for lbl, val, is_total, neutral in total_rows]
+    neutral_rows = [i for i, row in enumerate(total_rows) if row[3]]
+    totals = Table(tdata, colWidths=[tot_w * 0.50, tot_w * 0.50])
+    totals.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (0, -1), accent_c),
+    ] + [("BACKGROUND", (0, i), (0, i), colors.white) for i in neutral_rows] + [
+        ("BOX", (0, 0), (-1, -1), 0.8, black), ("INNERGRID", (0, 0), (-1, -1), 0.5, black),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+    ]))
+    right = [totals, Spacer(1, 2*mm),
+             Paragraph("Arrêté le présent document à la somme de <i>{}</i>".format(
+                 esc(_montant_en_lettres(montant_ttc))), s_txt)]
+    bottom = Table([[cert, right]], colWidths=[W - tot_w - 4*mm, tot_w + 4*mm])
+    bottom.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+    ]))
+    elements.append(bottom)
+    if invoice.get("notes"):
+        elements += [Spacer(1, 3*mm),
+                     Paragraph("<b>Notes :</b> {}".format(esc(invoice["notes"])), s_txt)]
+
+    # ---- Le tableau remplit la page : le bloc du bas colle a la ligne du pied
+    def _height(flowable):
+        return flowable.wrap(W, 10000)[1] + flowable.getSpaceBefore() + flowable.getSpaceAfter()
+
+    min_filler = 3*mm
+    fixed = sum(_height(f) for f in elements if f is not None)
+    table_min = _height(make_table(min_filler)) - min_filler
+    free = doc.height - 12 - fixed - table_min - 2*mm
+    elements[table_index] = make_table(max(min_filler, free))
+
+    on_page = [f for f in (footer_paint,
+                           _draw_non_conforme_watermark if non_conforme else None,
+                           _copy_mention_painter(mention) if mention else None) if f]
+    canvas_cls = _make_numbered_canvas(on_page, footer_h, page_label="Page {} sur {}",
+                                       page_y=8*mm + 1*mm)
+    doc.build(elements, canvasmaker=canvas_cls)
 
     if output_path:
         return output_path

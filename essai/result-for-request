@@ -1,0 +1,54 @@
+Pour SELECT d.DO_Piece, d.DO_Tiers,
+       c.CT_Num, c.CT_Intitule,
+       c.CT_NIU, c.CT_Identifiant,
+       c.CT_Statistique05, c.CT_Type
+FROM F_DOCENTETE d
+LEFT JOIN F_COMPTET c ON c.CT_Num = d.DO_Tiers
+WHERE d.DO_Piece IN ('24396','24395','24397','24673','24674');
+
+J'ai : Msg 207, Niveau 16, État 1, Ligne 3
+Nom de colonne non valide : 'CT_NIU'.
+
+
+Pour 
+SELECT d.DO_Piece, d.DO_Tiers,
+       c.CT_Num, c.CT_Intitule,
+       c.CT_Identifiant,
+       c.CT_Statistique05, c.CT_Type
+FROM F_DOCENTETE d
+LEFT JOIN F_COMPTET c ON c.CT_Num = d.DO_Tiers
+WHERE d.DO_Piece IN ('24396','24395','24397','24673','24674');
+
+
+j'ai : 
+24395	414PROSSAMBA	414PROSSAMBA	PROSPECTION SAMBA AMEDE			0
+24396	414PROSPEBIENVENU	414PROSPEBIENVENU	PROSPECT BIENVENUE			0
+24397	414PROSNZITOUKOU	414PROSNZITOUKOU	PROSPECTION NZITOUKOULOU			0
+24673	412PROSBLAIZINA	412PROSBLAIZINA	PROSBLAIZINA			0
+24674	412PROSRUFIN	412PROSRUFIN	PROSPECTRUFIN			0
+
+
+
+pour :
+SELECT COLUMN_NAME
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_NAME = 'F_COMPTET'
+  AND (COLUMN_NAME LIKE '%NIU%'
+       OR COLUMN_NAME LIKE '%IDENT%'
+       OR COLUMN_NAME LIKE '%STAT%');
+
+
+J'ai :
+CT_Identifiant
+CT_Statistique01
+CT_Statistique02
+CT_Statistique03
+CT_Statistique04
+CT_Statistique05
+CT_Statistique06
+CT_Statistique07
+CT_Statistique08
+CT_Statistique09
+CT_Statistique10
+CT_SvIncident
+CT_StatutContrat

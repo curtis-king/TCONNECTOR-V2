@@ -17,7 +17,7 @@ import time
 from datetime import datetime, timezone
 from app.core.utils import fmt_money
 from flask import Blueprint, jsonify, render_template, request
-from app.config.manager import get_config, get_sfec_credentials
+from app.config.manager import auto_certify_enabled, get_config, get_sfec_credentials
 from app.domain import invoices as invoice_engine
 from app.domain import pos as pos_engine
 from app.domain import print_copies
@@ -294,11 +294,18 @@ def pending_page():
         badge_avoir = ' <span class="badge badge-warn">{}</span>'.format(
             "Retour" if sage_type == 8 else "Avoir") if inv.get("type_doc") == "avoir" else ""
         motif = _esc(pending_reasons.get(inv.get("id"), ""))
-        rows += "<tr><td>{}{}</td><td>{}</td><td>{}</td><td style='text-align:right'>{}</td><td>{}</td><td><button class='btn btn-sm btn-success' onclick=\"certifySingle('{}')\">Certifier</button> <button class='btn btn-sm' style='background:#4a1d96;color:#fff' onclick=\"toMonitor('{}')\">Surveiller</button></td></tr>".format(
+        inv_id = inv.get("id", "")
+        # Case de selection (certification par lot) : inactive tant que SFEC n'est pas utilisable.
+        checkbox = (
+            "<td class='batch-cell'><input type='checkbox' class='batch-cb' value='{}' "
+            "data-numero='{}' aria-label='Selectionner {}'{}></td>"
+        ).format(_esc(inv_id), _esc(inv.get("numero", "")), _esc(inv.get("numero", "")),
+                 "" if sfec_configured else " disabled")
+        rows += "<tr>" + checkbox + "<td>{}{}</td><td>{}</td><td>{}</td><td style='text-align:right'>{}</td><td>{}</td><td><button class='btn btn-sm btn-success' onclick=\"certifySingle({})\">Certifier</button> <button class='btn btn-sm' style='background:#4a1d96;color:#fff' onclick=\"toMonitor({})\">Surveiller</button></td></tr>".format(
             _esc(inv.get("numero", "")), badge_avoir, _esc(inv.get("date_facture", "")),
             _esc(inv.get("nom_tiers", "")), _safe_amount(inv.get("montant_ttc", 0), 2),
             motif,
-            inv.get("id", ""), inv.get("id", "")
+            _esc(json.dumps(str(inv_id))), _esc(json.dumps(str(inv_id)))
         )
     sfec_warn = ""
     if not sfec_enabled:
@@ -308,7 +315,7 @@ def pending_page():
     elif not sfec_lookup_available:
         sfec_warn = ('<p class="badge badge-warn" style="margin-bottom:12px">'
                      'Liste SFEC indisponible : filtre base sur le statut local, verification impossible</p>')
-    empty = '<tr><td colspan="6" style="text-align:center;color:#64748b">Toutes certifiees !</td></tr>' if not rows else ""
+    empty = '<tr><td colspan="7" style="text-align:center;color:#64748b">Toutes certifiees !</td></tr>' if not rows else ""
 
     # Proposition 06 : les factures A_SURVEILLER ne sont plus muettes. Le
     # motif est enregistre par mark_to_monitor() et affiche ici avec une
@@ -369,13 +376,16 @@ def pending_page():
         montant_txt = _safe_amount(montant, 2) if montant not in (None, "") else "-"
         retry_arg = _esc(json.dumps(numero))
         anomaly_rows += (
-            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td>"
+            "<tr><td class='batch-cell'><input type='checkbox' class='batch-cb' value='{}' "
+            "data-numero='{}' aria-label='Selectionner {}'{}></td>"
+            "<td>{}</td><td>{}</td><td>{}</td><td>{}</td>"
             "<td style='text-align:right'>{}</td>"
             "<td><button class='btn btn-sm btn-success' "
             "onclick=\"relancer({})\">Relancer</button> "
             "<button class='btn btn-sm btn-ghost' "
             "onclick=\"sfecConstraints({})\">Contraintes SFEC</button></td></tr>"
         ).format(
+            _esc(numero), _esc(numero), _esc(numero), "" if sfec_configured else " disabled",
             _esc(numero),
             _esc(anomaly.get("date_facture", "")),
             _esc(anomaly.get("detected_at", "")),
@@ -385,13 +395,16 @@ def pending_page():
             retry_arg,
         )
     anomaly_empty = (
-        '<tr><td colspan="6" style="text-align:center;color:#64748b">'
+        '<tr><td colspan="7" style="text-align:center;color:#64748b">'
         'Aucune anomalie SFEC</td></tr>'
     ) if not anomaly_rows else ""
 
     return _page(render_template("dashboard/pending.html",
         count=total_pending,
         sfec_warn=sfec_warn,
+        auto_certify=auto_certify_enabled(sfec_cfg),
+        sfec_env=get_sfec_credentials(sfec_cfg)["environment"],
+        sfec_configured=sfec_configured,
         val_count=sum(1 for i in cache.get("sales_invoices", [])
                       if i.get("statut_code") == 2 and i.get("type_doc", "vente") != "avoir"),
         rows=rows, empty=empty, page=page, pages=pages,
@@ -831,7 +844,29 @@ def print_certified(invoice_id):
     footer_txt = (company.get("invoice_footer") or "").strip()
     cgv_lines = [footer_txt] if footer_txt else [CGV_TEXT, CGR_TEXT]
 
-    return render_template("dashboard/print.html",
+    from app.domain import invoice_classique as cq
+    from app.domain.pdf import classique_footer_data
+    classique = cq.is_classique(company)
+    extra = {"accent": cq.accent_color(company)}
+    if classique:
+        from app.storage.db import cent_tax_rate
+        extra = dict(
+            accent=cq.accent_color(company),
+            doc_title_classique="AVOIR" if is_avoir else "FACTURE",
+            invoice_date_long=fr_date_long(
+                inv.get("invoice_date") or (local or {}).get("date_facture", "")),
+            mentions=cq.mention_lines(company),
+            conditions_line=cq.CONDITIONS_LINE,
+            filler_classique_mm=max(3, 85 - 8 * len(items_rows)),
+            footer_classique=classique_footer_data(company),
+            cgv_notes="",
+            total_rows=cq.total_rows(
+                company, devise, total_ht, tva18, tva5, centime, timbre, total_ttc,
+                cent_rate=cent_tax_rate(), fmt=lambda x: frn_amount(x, 2)),
+        )
+    return render_template(
+        "dashboard/print_classique.html" if classique else "dashboard/print.html",
+        **extra,
         doc_title=DOC_TITLE_AVOIR if is_avoir else DOC_TITLE_FACTURE,
         is_avoir=is_avoir,
         reference_invoice=inv.get("reference_invoice_id") or (local or {}).get("reference_invoice_id", ""),

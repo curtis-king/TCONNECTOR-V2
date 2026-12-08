@@ -573,6 +573,9 @@ def certify_pending_pos_invoices():
     cfg = get_config().get("sfec", {})
     if not cfg.get("enabled") or not get_sfec_api_key(cfg):
         return {"certified": 0, "errors": 0}
+    from app.config.manager import auto_certify_enabled
+    if not auto_certify_enabled(cfg):
+        return {"certified": 0, "errors": 0}  # mode manuel : certification a la demande
     if not is_online():
         return {"certified": 0, "errors": 0}
 

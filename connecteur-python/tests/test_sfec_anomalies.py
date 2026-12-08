@@ -20,6 +20,8 @@ def _invoice(lignes, **kw):
         "date_facture": "2026-10-20",
         "nom_tiers": "Client Test",
         "recipient_niu": "M0000000000000001",
+        "recipient_phone": "+242060000000",
+        "recipient_email": "client@example.com",
         "montant_ht": sum(l["montant_ht"] for l in lignes),
         "montant_tva": sum(l["montant_tva"] for l in lignes),
         "montant_ttc": sum(l["montant_ttc"] for l in lignes),
@@ -63,6 +65,20 @@ def test_export_anomalies_ne_garde_que_ttc_non_reconstructibles():
     assert set(by_numero) == {"ANOM-RATIO"}
     assert "taxe non ventilable" in by_numero["ANOM-RATIO"]["motif"]
     assert by_numero["ANOM-RATIO"]["ecart"] == pytest.approx(975.0, abs=0.01)
+
+
+def test_export_anomalies_ignore_les_erreurs_de_contact():
+    """L'audit des contacts est separe de l'export des totaux anormaux."""
+    from scripts.export_anomalies_sfec import build_rows
+
+    invoices = [_invoice(
+        [_line(10000, 1800, 11890)],
+        numero="CONTACT-MANQUANT",
+        recipient_email="",
+        recipient_phone="",
+    )]
+
+    assert build_rows(invoices) == []
 
 
 def test_validation_422_avant_tout_appel_http(monkeypatch):

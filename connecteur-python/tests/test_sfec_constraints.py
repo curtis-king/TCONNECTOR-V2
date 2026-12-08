@@ -54,8 +54,8 @@ def _valid_payload():
         "payment_method": "bank_transfer",
         "recipient_name": "Client Test",
         "recipient_niu": "M0000000000000001",
-        "recipient_phone": "",
-        "recipient_email": "",
+        "recipient_phone": "+242060000000",
+        "recipient_email": "client@example.com",
         "recipient_address": "",
         "items": [{
             "unit_price": 1000,
@@ -130,6 +130,55 @@ def test_rapport_facture_valide_sans_echec():
     assert report["summary"]["ko"] == 0
     assert report["summary"]["ok"] > 0
     assert report["payload"]["recipient_name"] == "Client Test"
+
+
+def test_rapport_business_sans_contact_affiche_email_et_telephone_ko():
+    """Depuis le 2026-12-04, SFEC exige email + telephone pour business.
+
+    Le diagnostic doit le voir avant le POST : les deux champs sont en `ko`
+    et les messages sont ceux de `validate_sfec_payload`.
+    """
+    invoice = {
+        "numero": "FA-CONS-BUSINESS",
+        "type_doc": "vente",
+        "tiers_code": "411BUSINESS",
+        "tiers_nom": "Client Business",
+        "tiers_niu": "M0000000000000001",
+        "tiers_telephone": "",
+        "tiers_email": "",
+        "tiers_adresse": "",
+        "tiers_type": "business",
+        "montant_ht": 1000,
+        "montant_tva": 180,
+        "montant_ttc": 1189,
+        "montant_restant": 1189,
+        "lignes": [{
+            "designation": "Produit",
+            "quantite": 1,
+            "prix_unitaire": 1000,
+            "montant_ht": 1000,
+            "montant_tva": 180,
+            "montant_ttc": 1189,
+            "taux_tva": 18,
+        }],
+    }
+    normalized = normalize_invoice(invoice)
+    payload = sqlite_invoice_to_sfec(normalized)
+    report = sfec_constraint_report(normalized, payload=payload)
+    fields = {
+        check["field"]: check
+        for section in report["sections"]
+        for check in section["checks"]
+    }
+
+    assert payload["recipient_type"] == "business"
+    assert fields["recipient_phone"]["status"] == "ko"
+    assert fields["recipient_phone"]["message"] == (
+        "recipient_phone requis pour recipient_type=business")
+    assert fields["recipient_email"]["status"] == "ko"
+    assert fields["recipient_email"]["message"] == (
+        "recipient_email requis pour recipient_type=business")
+    assert report["global_status"] == "ko"
 
 
 def test_normalize_accepte_les_alias_du_cache_sage():

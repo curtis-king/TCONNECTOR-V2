@@ -193,12 +193,15 @@ function _sfecRender(report) {
   var body = root.querySelector(".sfec-body");
   var global = report.global_status === "ok"
     ? {cls: "badge-ok", txt: "Aucun blocage"}
-    : {cls: "badge-err", txt: "Certification bloquée"};
+    : (report.global_status === "warn"
+      ? {cls: "badge-warn", txt: "Aucun blocage - à revoir par le comptable"}
+      : {cls: "badge-err", txt: "Certification bloquée"});
   var summary = report.summary || {};
   var html = '<div class="sfec-summary">'
     + '<span class="badge ' + global.cls + '">' + global.txt + '</span>'
     + '<span class="badge badge-ok">' + (summary.ok || 0) + ' valides</span>'
     + '<span class="badge badge-err">' + (summary.ko || 0) + ' en échec</span>'
+    + ((summary.warn || 0) ? '<span class="badge badge-warn">' + summary.warn + ' à revoir</span>' : '')
     + '<span class="badge badge-info">' + (summary.na || 0) + ' non applicables</span>'
     + '</div>' + _sfecMeta(report.facture);
 
@@ -322,3 +325,150 @@ function sfecConstraints(numero) {
     });
 }
 
+
+/* ── Selection et certification par lot (/pending et /billing) ─────────── */
+/* BATCH-RUNNER-START */
+// Execute `runOne(item)` pour chaque element, UN A LA FOIS (ordre conserve), sans jamais
+// s'arreter sur une erreur : chaque element rend {ok, message}. `state.cancel()` stoppe
+// apres l'element en cours. Retourne {state, promise}.
+function batchRunSequential(items, runOne, hooks) {
+  hooks = hooks || {};
+  var state = {stop: false, done: 0, ok: 0, failed: [], total: items.length};
+  state.cancel = function () { state.stop = true; };
+  function record(item, res) {
+    state.done++;
+    if (res.ok) state.ok++;
+    else state.failed.push({item: item, message: res.message || "echec"});
+    if (hooks.onProgress) hooks.onProgress(item, res, state);
+  }
+  function next(i) {
+    if (i >= items.length || state.stop) {
+      if (hooks.onFinish) hooks.onFinish(state);
+      return Promise.resolve(state);
+    }
+    var item = items[i];
+    if (hooks.onStart) hooks.onStart(item, i, state);
+    return Promise.resolve().then(function () { return runOne(item); }).then(function (res) {
+      record(item, res || {ok: false, message: "reponse vide"});
+    }, function (err) {
+      record(item, {ok: false, message: String((err && err.message) || err)});
+    }).then(function () { return next(i + 1); });
+  }
+  return {state: state, promise: next(0)};
+}
+/* BATCH-RUNNER-END */
+
+function batchChecked(scope) {
+  return [].slice.call(document.querySelectorAll(scope + " input.batch-cb:checked:not(:disabled)"));
+}
+
+// Met a jour les barres d'outils de selection (compteur, bouton, case « tout »).
+function batchRefreshBars() {
+  var bars = document.querySelectorAll(".batch-bar[data-scope]");
+  for (var i = 0; i < bars.length; i++) {
+    var scope = bars[i].getAttribute("data-scope");
+    var all = document.querySelectorAll(scope + " input.batch-cb:not(:disabled)");
+    var n = batchChecked(scope).length;
+    var count = bars[i].querySelector(".batch-count");
+    if (count) count.textContent = n;
+    var go = bars[i].querySelector(".batch-go");
+    if (go) go.disabled = !n || !!window._batchRunning;
+    var master = document.querySelector(scope + " input.batch-master");
+    if (master) {
+      master.checked = all.length > 0 && n === all.length;
+      master.indeterminate = n > 0 && n < all.length;
+    }
+  }
+}
+
+function batchToggleAll(master, scope) {
+  var boxes = document.querySelectorAll(scope + " input.batch-cb:not(:disabled)");
+  for (var i = 0; i < boxes.length; i++) boxes[i].checked = master.checked;
+  batchRefreshBars();
+}
+
+function batchClear(scope) {
+  var boxes = document.querySelectorAll(scope + " input.batch-cb");
+  for (var i = 0; i < boxes.length; i++) boxes[i].checked = false;
+  batchRefreshBars();
+}
+
+function _batchEsc(v) {
+  return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// Lance un lot avec confirmation, progression, bouton « Arreter » et resume final.
+// cfg : {items:[{label, ...}], runOne(item), confirmText, statusId, verb, onDone()}
+function batchLaunch(cfg) {
+  var items = cfg.items || [];
+  if (!items.length || window._batchRunning) return;
+  if (!window.confirm(cfg.confirmText)) return;
+  var box = document.getElementById(cfg.statusId);
+  window._batchRunning = true;
+  batchRefreshBars();
+  box.innerHTML = '<div class="batch-progress"><span class="batch-line"></span> '
+    + '<button type="button" class="btn btn-sm batch-stop">Arreter</button></div>';
+  var line = box.querySelector(".batch-line");
+  var run = batchRunSequential(items, cfg.runOne, {
+    onStart: function (item, i, st) {
+      line.textContent = (cfg.verb || "Traitement") + " " + (i + 1) + " / " + st.total + " : " + item.label;
+    },
+    onFinish: function (st) {
+      window._batchRunning = false;
+      var html = '<div class="batch-summary"><span class="badge badge-ok">' + st.ok + ' reussie(s)</span> '
+        + (st.failed.length ? '<span class="badge badge-err">' + st.failed.length + ' en echec</span> ' : "")
+        + (st.stop ? '<span class="badge badge-warn">Arrete avant la fin (' + st.done + ' / ' + st.total + ')</span>' : "")
+        + "</div>";
+      if (st.failed.length) {
+        html += '<table class="batch-failures"><thead><tr><th>Facture</th><th>Motif</th></tr></thead><tbody>';
+        st.failed.forEach(function (f) {
+          html += "<tr><td>" + _batchEsc(f.item.label) + "</td><td>" + _batchEsc(f.message) + "</td></tr>";
+        });
+        html += "</tbody></table>";
+      }
+      box.innerHTML = html;
+      batchRefreshBars();
+      if (cfg.onDone) cfg.onDone(st);
+    }
+  });
+  box.querySelector(".batch-stop").onclick = function () {
+    run.state.cancel();
+    this.disabled = true;
+    this.textContent = "Arret apres la facture en cours...";
+  };
+  return run;
+}
+
+// Fin de lot sur une page serveur (/pending) : recharge seule si tout a reussi ; sinon laisse
+// le tableau des echecs a l'ecran avec un bouton « Recharger la liste ».
+function batchAfter(st, statusId) {
+  if (st.ok && !st.failed.length && !st.stop) {
+    setTimeout(function () { location.reload(); }, 3000);
+    return;
+  }
+  var box = document.getElementById(statusId);
+  if (box && st.ok) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "btn btn-sm"; b.style.marginTop = "8px";
+    b.textContent = "Recharger la liste";
+    b.onclick = function () { location.reload(); };
+    box.appendChild(b);
+  }
+}
+
+// Resultat d'un appel /api/sfec/certify ou /api/sfec/relancer -> {ok, message}.
+function batchResultOf(r) {
+  if (r && r.success) {
+    var pending = r.queued || r.pending || (!r.certification_number && !r.already_certified && !r.message);
+    return {ok: true, message: pending ? "envoyee, certification en attente" : ""};
+  }
+  return {ok: false, message: (r && (r.error || r.message)) || "echec"};
+}
+
+document.addEventListener("change", function (e) {
+  var t = e.target;
+  if (t && t.classList && (t.classList.contains("batch-cb") || t.classList.contains("batch-master"))) {
+    if (t.classList.contains("batch-cb") && typeof window.batchOnCheck === "function") window.batchOnCheck(t);
+    batchRefreshBars();
+  }
+});

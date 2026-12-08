@@ -2,6 +2,9 @@
 
 **Date du plan :** 28/10/2026  
 **Référence :** `docs/checking/rapport-api-sfec-sandbox-2026-10-28.md`  
+**Mise à jour :** 2026-12-04 — voir
+`docs/checking/suivi/2026-12-04-contact-business-obligatoire-sfec.md` pour la
+règle `business` (email + téléphone obligatoires) et le correctif livré.  
 **Périmètre :** `app/integration/sfec/`, `app/sync/engine.py`, `app/storage/db.py`, `app/web/routes/billing.py`, `app/web/templates/billing/`, `tests/`  
 **Environnement de validation :** sandbox SFEC uniquement  
 **Statut :** plan de travail — aucun code applicatif modifié à ce stade

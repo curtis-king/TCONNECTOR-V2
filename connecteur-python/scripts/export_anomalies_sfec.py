@@ -115,6 +115,11 @@ def build_rows(invoices, line_fetcher=None):
             errors = ["Payload SFEC impossible: {}".format(exc)]
             payload = {}
 
+        # Cet export porte sur les totaux non reconstructibles. Les erreurs de
+        # contact (email/telephone business) sont traitees par
+        # scripts/audit_contacts_sfec.py et ne doivent pas polluer ce CSV.
+        errors = [e for e in errors if not str(e).startswith("recipient_")]
+
         if not errors:
             continue
 

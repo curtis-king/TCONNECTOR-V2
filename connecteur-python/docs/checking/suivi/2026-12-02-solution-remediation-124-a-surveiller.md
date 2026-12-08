@@ -332,6 +332,58 @@ Lecture :
   configuré pour ce taux (additional_taxes) ». `102306113` affiche en plus un
   taux de 8,0 % tant que les 8 696 ne sont pas reclassés en `446010`.
 
+### 6.1 Dry-run des 485 factures du miroir
+
+Le même script, lancé avec `--tous` (lecture seule), analyse **485 factures**
+(une pièce du miroir n'est pas une vente ou n'a pas de lignes) :
+
+| Groupe | prête | à revoir | erreur | bloquée | total |
+|---|---:|---:|---:|---:|---:|
+| A | 127 | 56 | 0 | 11 | 194 |
+| B | 75 | 27 | 0 | 4 | 106 |
+| C | 134 | 6 | 0 | 12 | 152 |
+| D | 0 | 0 | 0 | 25 | 25 |
+| E | 0 | 0 | 0 | 8 | 8 |
+| **Total** | **336** | **89** | **0** | **60** | **485** |
+
+Écart maximum payload − TTC comptable : **1 FCFA**. Les 60 bloquées se
+répartissent ainsi :
+
+| Statut SFEC | Bloquées | Nature |
+|---|---:|---|
+| `A_SURVEILLER` | **17** | le lot à traiter (§6) : 3 × 9 %, 3 écarts C, 2 A, 7 D, 2 E |
+| `CERTIFIE` | **43** | déjà certifiées : audit à faire, **ne pas re-certifier** |
+
+Les 43 `CERTIFIE` bloquées sont le premier lot de l'audit des 380 : 9 A et 2 B
+dont les lignes ne totalisent pas le HT, 2 B à taux de TVA inhabituel
+(`10` : 3,15 % ; `2408326` : 9 %), 5 C avec écarts de lignes, 1 C à centime
+0,5 % (`2505420`), 18 D sans comptabilité et 6 E incohérentes. Elles ne
+bloquent pas la remédiation des 124 ; elles relèvent de la phase 8.
+
+### 6.2 Nouvelle règle SFEC du 2026-12-04 : contact `business` obligatoire
+
+Le sandbox exige désormais, pour un destinataire `business`, le NIU, le nom,
+le téléphone **et** un email au format valide. Les 124 factures concernent
+13 clients `business` ; leurs emails/téléphones sont vides dans le miroir
+SQLite. La vérité est dans Sage `F_COMPTET` (`CT_EMail`, `CT_Telephone`).
+
+Conséquences pour le plan :
+
+- le diagnostic « Contraintes SFEC » affiche désormais `recipient_phone` et
+  `recipient_email` en `ko` si l'un des deux manque : l'échec est visible
+  avant le POST, plus seulement au retour SFEC ;
+- le dry-run local ne suffit pas : `sqlite_invoice_to_sfec` force
+  `individual` quand le miroir n'a pas le NIU, alors que le chemin réel
+  (`db_invoice_to_sfec`, cache Sage) conserve `business` si `CT_NIU` existe ;
+- un audit lecture seule de `F_COMPTET` pour les 13 clients est nécessaire
+  avant toute certification. Aucune coordonnée ne doit être inventée : un
+  client sans email restera bloqué jusqu'à fourniture d'une adresse valide ;
+- le correctif est purement logiciel (validation + affichage + tests), sans
+  écriture Sage/SQLite et sans migration.
+
+Détail, preuve sandbox et procédure :
+`docs/checking/suivi/2026-12-04-contact-business-obligatoire-sfec.md`.
+
 ## 7. Plan de déploiement
 
 | Phase | Contenu | Écriture |
@@ -339,12 +391,13 @@ Lecture :
 | 0 | Sauvegardes Sage (`C:\temp\...bak`) et SQLite ; `auto_certify = false` | ops |
 | 1 | Commit des modules d'ancrage + tests ; drapeau `accounting_anchor = false` | code |
 | 2 | Dry-run sur les 124 et les 486 ; comparaison avec la comptabilité | lecture |
+| 2 bis | Audit lecture seule `F_COMPTET` des 13 clients `business` : email + téléphone ; compléter les données manquantes dans Sage après sauvegarde | lecture puis Sage |
 | 3 | Corrections comptables : `230636`, `102306113`, 3 écarts de lignes, 2 A, 2 E | Sage |
 | 4 | Demande du code SFEC à 9 % + configuration `validation.additional_tax_codes` | SFEC / config |
 | 5 | Nouveau dry-run : objectif 0 bloquée hors D et hors 9 % sans code | lecture |
 | 6 | Activation du drapeau en sandbox ; certification par lots A, B, C 0,9 % | SFEC sandbox |
 | 7 | Activation en production ; certification par lots ; surveillance | SFEC prod |
-| 8 | Backfill du miroir ; audit des 380 `CERTIFIE` | SQLite / lecture |
+| 8 | Backfill du miroir ; audit des 380 `CERTIFIE` (commencer par les 43 bloquées du dry-run 485) | SQLite / lecture |
 
 Chaque lot est certifié séparément, avec le bouton « Contraintes SFEC » pour
 relire le payload avant envoi. En cas d'échec, le drapeau repasse à `false` :
@@ -372,6 +425,11 @@ le comportement revient à l'état antérieur, sans migration destructive.
 - Les 3 factures à 9 % ne doivent **jamais** être certifiées sans code SFEC
   à 9 % : aucun code `AUTRE` ne doit être envoyé.
 - Aucun mot de passe en dur ; aucune écriture dans l'ancienne base.
+- Depuis le 2026-12-04, aucune facture `business` sans email/téléphone valides
+  ne doit être envoyée : le diagnostic « Contraintes SFEC » doit afficher les
+  deux champs en `ok` avant certification.
+- Le NIU absent reste traité comme `individual` (règle existante) : ce cas ne
+  déclenche pas l'exigence de contact, mais doit être signalé dans l'audit.
 
 ## 9. Décisions validées le 2026-12-02
 
@@ -392,7 +450,12 @@ le comportement revient à l'état antérieur, sans migration destructive.
 7. **Backfill du miroir** : 486, en dry-run d'abord. — **Validé**
    (recommandation acceptée).
 8. **Audit des 380 `CERTIFIE`** : après la stabilisation des 124. — **Validé**
-   (recommandation acceptée).
+   (recommandation acceptée). Le dry-run 485 a déjà identifié **43 `CERTIFIE`
+   bloquées** ; elles constituent le premier lot de cet audit.
+9. **Contact `business` obligatoire chez SFEC** : email + téléphone requis
+   depuis le 2026-12-04. — **Correctif local livré** (validation, diagnostic,
+   tests, documentation). L'audit des 13 clients dans `F_COMPTET` reste à
+   faire sur la base du client ; aucune coordonnée ne sera inventée.
 
 La phase 1 (commit des modules, drapeau off) et la phase 2 (dry-run) peuvent
 démarrer sans toucher à la production. Les corrections Sage de la phase 3

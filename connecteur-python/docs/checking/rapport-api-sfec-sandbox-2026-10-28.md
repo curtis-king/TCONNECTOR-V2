@@ -6,6 +6,14 @@
 **Statut :** tests réalisés dans le sandbox, aucune modification de code, aucune donnée de production utilisée  
 **Clé API :** non reproduite dans ce document ; elle doit être fournie via `SFEC_SANDBOX_API_KEY`
 
+> **Mise à jour du 2026-12-04 — la règle `business` de ce rapport est obsolète.**
+> Le sandbox exige désormais `recipient_phone` **et** `recipient_email` (format
+> valide) pour un destinataire `business`, en plus du NIU et du nom. Le
+> téléphone et l'email ne sont donc plus limités à `government`/`foreign`.
+> Preuve, impact et correctif : `docs/checking/suivi/2026-12-04-contact-business-obligatoire-sfec.md`.
+> Les sections 3.4, 4.6 et 5 sont annotées en conséquence ; le reste des
+> observations du 28/10 demeure valable.
+
 ## 1. Résumé exécutif
 
 L’API SFEC fonctionne et la clé sandbox fournie permet les opérations `GET` et `POST`. Les tests ont toutefois mis en évidence un point majeur : **l’API est beaucoup plus permissive que sa documentation**. Elle accepte plusieurs valeurs que l’OpenAPI déclare invalides, ne réconcilie pas toujours les totaux et renvoie parfois des `500` au lieu de `400`.
@@ -140,9 +148,12 @@ Contraintes d’article :
 Destinataires :
 
 - `recipient_type` : `business`, `individual`, `government`, `foreign` ;
-- `recipient_niu` : 16 ou 17 caractères, requis pour `business` et `government` selon la doc ;
+- `recipient_niu` : 16 ou 17 caractères, requis pour `business` ;
 - `recipient_name` : requis pour `business`, `government` et `foreign` ;
-- `recipient_phone`, `recipient_email`, `recipient_address` : conditionnels pour `government` et `foreign` ;
+- `recipient_phone` et `recipient_email` : **requis pour `business` depuis le
+  2026-12-04**, ainsi que pour `government` et `foreign` ; email au format
+  valide et <= 250 caractères ;
+- `recipient_address` et `recipient_rccm` : optionnels en pratique ;
 - pour `individual`, ces champs sont optionnels.
 
 Avoirs :
@@ -234,6 +245,9 @@ Cas correctement rejetés :
 | `invoice_type=badType` | `400 INVALID_VALUE` |
 | `invoice_id` déjà utilisé | `409` |
 | `business` sans NIU | `400 REQUIRED` |
+| `business` sans téléphone (2026-12-04) | `400 REQUIRED` |
+| `business` sans email (2026-12-04) | `400 REQUIRED` |
+| `business` avec email invalide | `400 INVALID_FORMAT` |
 | `foreign` sans téléphone/email | `400 REQUIRED` |
 | `creditNote` sans référence | `400 REQUIRED` |
 | `creditNote` avec parent inexistant | `404` |
@@ -277,12 +291,14 @@ L’API **ne recalcule pas** systématiquement les totaux. Elle stocke notamment
 
 ### 4.6 Destinataires et moyens de paiement
 
-- `business` avec NIU valide : accepté.
+- `business` avec NIU valide, email et téléphone valides : accepté.
 - `business` sans NIU : `400`.
+- `business` sans email ou sans téléphone (observé le 2026-12-04) : `400`.
+- `business` avec email invalide : `400 INVALID_FORMAT`.
 - `government` sans NIU : **accepté** (écart avec la doc).
 - `foreign` sans téléphone/email : `400`.
 - `foreign` sans adresse : accepté ; l’adresse n’est pas obligatoire.
-- `individual` sans NIU : accepté.
+- `individual` sans NIU, sans email et sans téléphone : accepté.
 - `payment_method` : `bank_transfer`, `mobile_money`, `credit` acceptés.
 - `payment_method="1"` : accepté et stocké tel quel.
 - `recipient_name` 100 caractères : accepté.
@@ -344,6 +360,8 @@ Le timeout actuel de 30 s reste utilisable, mais il faut surveiller les appels �
 | `tax_rate` | `0/5/18` | `20` accepté |
 | `payment_method` | enum fermé | `"1"` accepté et stocké |
 | `government` sans NIU | requis | accepté avec `buyer_niu=null` |
+| `business` sans email/téléphone (2026-12-04) | non exigé par l'OpenAPI fourni | `400 REQUIRED` |
+| `business` email avec espaces (2026-12-04) | non documenté | `400 INVALID_FORMAT` |
 | `foreign` sans adresse | adresse conditionnelle | adresse non exigée |
 | `recipient_name` > 100 | `400 INVALID_LENGTH` attendu | `500` |
 | `invoice_due_date` date seule | format date-time | accepté puis stocké `null` |

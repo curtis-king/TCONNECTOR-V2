@@ -198,26 +198,33 @@ def _build_rules(payload, invoice):
         lambda p, i: _text(p.get("recipient_name")))
     add("recipient", "recipient_niu", "NIU du destinataire",
         r"^recipient_niu",
-        "16 ou 17 caracteres, requis pour business/government",
+        "16 ou 17 caracteres, requis pour business",
         lambda p, i: _text(p.get("recipient_niu")),
         lambda p, i: (bool(_text(p.get("recipient_niu")))
-                      or _text(p.get("recipient_type"))
-                      in ("business", "government")))
+                      or _text(p.get("recipient_type")) == "business"))
     add("recipient", "recipient_phone", "Telephone du destinataire",
-        r"^recipient_phone requis",
-        "requis pour government/foreign",
+        r"^recipient_phone",
+        "requis pour business/government/foreign",
         lambda p, i: _text(p.get("recipient_phone")),
-        lambda p, i: _text(p.get("recipient_type"))
-        in ("government", "foreign"))
+        lambda p, i: (bool(_text(p.get("recipient_phone")))
+                      or _text(p.get("recipient_type"))
+                      in ("business", "government", "foreign")))
     add("recipient", "recipient_email", "Email du destinataire",
-        r"^recipient_email requis",
-        "requis pour government/foreign",
+        r"^recipient_email",
+        "requis pour business/government/foreign, format valide, <= 250",
         lambda p, i: _text(p.get("recipient_email")),
-        lambda p, i: _text(p.get("recipient_type"))
-        in ("government", "foreign"))
+        lambda p, i: (bool(_text(p.get("recipient_email")))
+                      or _text(p.get("recipient_type"))
+                      in ("business", "government", "foreign")))
+    add("recipient", "recipient_rccm", "RCCM du destinataire",
+        r"^recipient_rccm trop long",
+        "<= 100 caracteres",
+        lambda p, i: _text(p.get("recipient_rccm")),
+        lambda p, i: bool(_text(p.get("recipient_rccm"))),
+        "Champ vide (optionnel)")
     add("recipient", "recipient_address", "Adresse du destinataire",
         r"^recipient_address trop long",
-        "<= 255 caracteres",
+        "<= 250 caracteres",
         lambda p, i: _text(p.get("recipient_address")),
         lambda p, i: bool(_text(p.get("recipient_address"))),
         "Champ vide (optionnel)")

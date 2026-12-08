@@ -238,4 +238,10 @@ textarea{resize:vertical;min-height:60px}
 .sfec-payload pre{margin-top:8px;max-height:360px;overflow:auto;font-size:11px;line-height:1.45;color:#334155;white-space:pre-wrap;word-break:break-word}
 .sfec-foot{margin-top:12px;font-size:11px;color:#94a3b8;text-align:right}
 .sfec-actions{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid #e2e8f0;background:#f8fafc}
-@media(max-width:768px){.alert-dialog.sfec-dialog{max-height:96vh}.sfec-table .sfec-val,.sfec-table .sfec-msg{max-width:none}}
+@media(max-width:768px){.alert-dialog.sfec-dialog{max-height:96vh}.sfec-table .sfec-val,.sfec-table .sfec-msg{max-width:none}}.batch-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px}
+.batch-bar .batch-count{font-weight:700}
+.batch-progress{display:flex;gap:10px;align-items:center;margin-top:10px;font-size:13px}
+.batch-summary{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}
+.batch-failures{margin-top:8px;font-size:12px}
+.batch-failures td{padding:4px 8px;border-top:1px solid #334155;vertical-align:top}
+td.batch-cell,th.batch-cell{width:34px;text-align:center}

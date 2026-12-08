@@ -29,6 +29,7 @@ def _line(name, net, rate="9", qty=1):
 def _invoice(numero, lines, **extra):
     base = {"id": "0-6-" + numero, "numero": numero, "source": "sage", "type_doc": "vente",
             "date_facture": "2026-01-10", "tiers_code": "411X", "nom_tiers": "CLIENT TEST",
+            "recipient_phone": "+242060000000", "recipient_email": "client@example.com",
             "montant_ht": sum(l["montant_ht"] for l in lines), "montant_ttc": sum(
                 l["montant_ht"] for l in lines), "devise": "XAF", "lignes": lines}
     base.update(extra)

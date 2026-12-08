@@ -2,7 +2,7 @@ import logging
 import time
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from app.config.manager import get_config, get_sfec_api_key
+from app.config.manager import auto_certify_enabled, get_config, get_sfec_api_key
 from app.core.timeutil import utcnow_iso
 from app.integration.sage.database import (
     fetch_sales_invoices, fetch_purchase_invoices, fetch_contacts,
@@ -890,6 +890,11 @@ def _auto_certify_invoices_locked():
 
     if not sfec_cfg.get("enabled"):
         logger.debug("SFEC desactivee - auto-certification ignoree")
+        return
+
+    if not auto_certify_enabled(sfec_cfg):
+        # Mode manuel : on certifie uniquement a la demande (selection dans /pending et /billing).
+        logger.debug("Certification automatique desactivee (sfec.auto_certify) - passe ignoree")
         return
 
     if not get_sfec_api_key(sfec_cfg):

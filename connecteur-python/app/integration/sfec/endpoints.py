@@ -32,6 +32,9 @@ _ALLOWED_CURRENCIES = {"XAF", "USD", "EUR"}
 _PAYMENT_METHODS = {
     "cash", "bank_transfer", "card", "mobile_money", "cheque", "credit",
 }
+# SFEC valide le format de `recipient_email` (400 INVALID_FORMAT) : on refuse
+# localement les adresses manifestement invalides avant l'appel HTTP.
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _PAYMENT_METHOD_ALIASES = {
     "cash": "cash",
     "espece": "cash",
@@ -823,19 +826,35 @@ def validate_sfec_payload(payload, tolerance_amount=None):
     recipient_niu = _safe_str(payload.get("recipient_niu"))
     if recipient_niu and len(recipient_niu) not in (16, 17):
         errors.append("recipient_niu doit contenir 16 ou 17 caracteres")
-    if recipient_type in ("business", "government") and not recipient_niu:
-        errors.append("recipient_niu requis pour recipient_type={}".format(recipient_type))
+    if recipient_type == "business" and not recipient_niu:
+        errors.append("recipient_niu requis pour recipient_type=business")
 
-    if recipient_type in ("government", "foreign"):
+    # Depuis le 2026-12-04, SFEC exige aussi telephone + email valides pour
+    # business/government/foreign (verifie en sandbox). Le NIU reste facultatif
+    # pour government/foreign. Voir docs/checking/suivi/2026-12-04-...
+    if recipient_type in ("business", "government", "foreign"):
         for field in ("recipient_phone", "recipient_email"):
             if not _safe_str(payload.get(field)):
-                errors.append("{} requis pour recipient_type={}".format(field, recipient_type))
+                errors.append("{} requis pour recipient_type={}".format(
+                    field, recipient_type))
+
+    recipient_email = _safe_str(payload.get("recipient_email"))
+    raw_email = payload.get("recipient_email")
+    if recipient_email:
+        if len(recipient_email) > 250:
+            errors.append("recipient_email trop long: {} > 250".format(
+                len(recipient_email)))
+        # SFEC refuse les espaces autour de l'adresse (400 INVALID_FORMAT) :
+        # on valide la valeur brute, pas seulement sa version strip()ee.
+        if not _EMAIL_RE.match("" if raw_email is None else str(raw_email)):
+            errors.append("recipient_email invalide: {!r}".format(raw_email))
 
     for field, limit in (
         ("invoice_subject", 100),
         ("payment_reference", 100),
         ("notes", 500),
-        ("recipient_address", 255),
+        ("recipient_address", 250),
+        ("recipient_rccm", 100),
         ("external_credit_note_number", 100),
     ):
         value = _safe_str(payload.get(field))
@@ -1165,7 +1184,6 @@ def record_certified_invoice(sage_invoice_id, sfec_inv):
 
 
 def certify_invoice(invoice):
-    client = SfecClient()
     sfec_req = db_invoice_to_sfec(invoice)
     errors = validate_sfec_payload(sfec_req) + check_sage_totals(invoice, sfec_req)
     if errors:
@@ -1175,6 +1193,9 @@ def certify_invoice(invoice):
         exc.status_code = 422
         exc.error_body = msg
         raise exc
+    # Le client n'est construit qu'apres validation : une facture bloquee
+    # localement (ex. contact business manquant) ne touche jamais le reseau.
+    client = SfecClient()
     logger.info("SFEC: certification facture %s", sfec_req["invoice_id"])
 
     result = client.certify(sfec_req)

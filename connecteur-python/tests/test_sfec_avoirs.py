@@ -320,6 +320,8 @@ def _negative_invoice():
         "original_sfec_invoice_number": "CG-P1",
         "nom_tiers": "Client",
         "recipient_niu": "M000000000000001",
+        "recipient_phone": "+242060000000",
+        "recipient_email": "client@example.com",
         "lignes": [{
             "quantite": -1, "prix_unitaire": 1000,
             "montant_ht": -1000, "montant_tva": -180,

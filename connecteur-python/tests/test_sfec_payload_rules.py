@@ -32,6 +32,8 @@ def _invoice(**kw):
         "reference": "",
         "nom_tiers": "Client Test",
         "recipient_niu": "M0000000000000001",
+        "recipient_phone": "+242060000000",
+        "recipient_email": "client@example.com",
         "montant_ht": 1000,
         "montant_tva": 180,
         "montant_ttc": 1189,

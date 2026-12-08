@@ -14,9 +14,11 @@ import json
 import os
 import tempfile
 import threading
+import time
 from flask import Blueprint, after_this_request, jsonify, render_template, request, send_file
-from app.config.manager import get_config, save_config
+from app.config.manager import auto_certify_enabled, get_config, save_config
 from app.domain import invoices as invoice_engine, pos as pos_engine
+from app.domain.pdf import footer_texts
 from app.storage import db as sqlite_db
 from app.integration.sage.database import fetch_tax_rates, list_all_tables, mark_to_monitor, ping_database
 from app.integration.sfec.client import SfecClient
@@ -118,6 +120,8 @@ def config_page():
         sb_f=_s(sfec.get("use_sandbox"), False),
         en_t=_s(sfec.get("enabled"), True),
         en_f=_s(sfec.get("enabled"), False),
+        ac_t=_s(auto_certify_enabled(sfec), True),
+        ac_f=_s(auto_certify_enabled(sfec), False),
         cs_sa=_s(sfec.get("certify_status"), "SAISI"),
         cs_co=_s(sfec.get("certify_status"), "CONFIRME"),
         cs_ac=_s(sfec.get("certify_status"), "A COMPTABILISER"),
@@ -132,6 +136,7 @@ def config_page():
         country=_esc(company.get("country", "")),
         phone=_esc(company.get("phone", "")),
         email=_esc(company.get("email", "")),
+        website=_esc(company.get("website", "")),
         cur_xaf=_s(company.get("currency"), "XAF"),
         cur_usd=_s(company.get("currency"), "USD"),
         bank_name=_esc(company.get("bank_name", "")),
@@ -142,6 +147,15 @@ def config_page():
         invoice_next_number=_esc(sqlite_db.get_setting("invoice_next_number", company.get("invoice_next_number", 1))),
         invoice_notes=_esc(company.get("invoice_notes", "")),
         invoice_footer=_esc(company.get("invoice_footer", "")),
+        layout_sage=_s(company.get("invoice_layout") or "sage", "sage"),
+        layout_classique=_s(company.get("invoice_layout") or "sage", "classique"),
+        invoice_accent_color=_esc(company.get("invoice_accent_color") or "#d9262c"),
+        invoice_mentions=_esc(company.get("invoice_mentions", "")),
+        logo_cache=int(time.time()),
+        footer_slogan=_esc(footer_texts(company)["slogan"]),
+        footer_sites=_esc(footer_texts(company)["sites"]),
+        footer_legal=_esc(footer_texts(company)["legal"]),
+        footer_banks=_esc(footer_texts(company)["banks"]),
         tax_regime=_esc(company.get("tax_regime", "")),
         qr_t=_s(company.get("qrcode_enabled"), True),
         qr_f=_s(company.get("qrcode_enabled"), False),
@@ -612,7 +626,7 @@ def api_config_sfec():
         allowed = ("SAISI", "CONFIRME", "A COMPTABILISER", "COMPTABILISE", "LETTRE")
         if str(data["certify_status"]).strip().upper() not in allowed:
             errors.append("certify_status: valeur attendue parmi {}".format(", ".join(allowed)))
-    for key in ("use_sandbox", "enabled"):
+    for key in ("use_sandbox", "enabled", "auto_certify"):
         if key in data:
             sfec[key] = _bool(data[key])
     if errors:
@@ -634,10 +648,23 @@ def api_config_company():
     str_fields = ("name", "tax_number", "address", "city", "country", "phone", "email",
                   "website", "rc_number", "bank_name", "bank_account", "bank_iban", "bank_swift",
                   "currency", "slogan", "default_payment_terms",
-                  "invoice_prefix", "invoice_notes", "invoice_footer", "tax_regime")
+                  "invoice_prefix", "invoice_notes", "invoice_footer", "tax_regime",
+                  "footer_slogan", "footer_sites", "footer_legal", "footer_banks",
+                  "invoice_mentions")
     for key in str_fields:
         if key in data:
             company[key] = data[key]
+    from app.domain import invoice_classique as _cq
+    if "invoice_layout" in data:
+        layout = str(data["invoice_layout"] or "").strip().lower()
+        if layout not in _cq.LAYOUTS:
+            return jsonify({"ok": False, "error": "Modele de facture inconnu : {!r}".format(layout)}), 400
+        company["invoice_layout"] = layout
+    if "invoice_accent_color" in data:
+        color = str(data["invoice_accent_color"] or "").strip()
+        if color and not _cq._HEX_COLOR.match(color):
+            return jsonify({"ok": False, "error": "Couleur invalide (attendu #rrggbb)"}), 400
+        company["invoice_accent_color"] = color
     if "invoice_next_number" in data:
         try:
             company["invoice_next_number"] = int(data["invoice_next_number"])
@@ -668,6 +695,85 @@ def api_config_company():
     cfg["company"] = company
     save_config(cfg)
     return jsonify({"ok": True})
+
+
+LOGO_MAX_BYTES = 5 * 1024 * 1024
+LOGO_MAX_SIDE = 1200
+_LOGO_FORMATS = ("PNG", "JPEG", "WEBP", "GIF")
+
+
+def _logo_dir():
+    from app.core.paths import data_dir
+    return os.path.join(data_dir(), "branding")
+
+
+@bp.route("/api/config/logo", methods=["POST"])
+@_login_required
+def api_config_logo_upload():
+    """Remplace le logo de la societe (en-tete des factures et tickets).
+
+    L'image est controlee (vrai format image, 5 Mo max), reduite a 1200 px et
+    enregistree en PNG dans data/branding/ ; config.json garde son chemin.
+    """
+    upload = request.files.get("logo")
+    if upload is None or not upload.filename:
+        return jsonify({"ok": False, "error": "Aucun fichier recu"}), 400
+    raw = upload.read(LOGO_MAX_BYTES + 1)
+    if len(raw) > LOGO_MAX_BYTES:
+        return jsonify({"ok": False, "error": "Image trop lourde (5 Mo maximum)"}), 400
+    try:
+        from io import BytesIO
+        from PIL import Image
+        img = Image.open(BytesIO(raw))
+        if img.format not in _LOGO_FORMATS:
+            return jsonify({"ok": False, "error": "Format non supporte (PNG, JPEG, WEBP ou GIF)"}), 400
+        img.load()
+        img = img.convert("RGBA" if "A" in img.getbands() or img.mode == "P" else "RGB")
+        img.thumbnail((LOGO_MAX_SIDE, LOGO_MAX_SIDE))
+        directory = _logo_dir()
+        os.makedirs(directory, exist_ok=True)
+        path = os.path.join(directory, "logo.png")
+        img.save(path, "PNG")
+    except Exception:
+        return jsonify({"ok": False, "error": "Fichier image illisible"}), 400
+
+    cfg = get_config()
+    company = dict(cfg.get("company", {}))
+    company["logo_file_name"] = path
+    company["logo_base64"] = ""
+    cfg["company"] = company
+    save_config(cfg)
+    return jsonify({"ok": True, "width": img.width, "height": img.height})
+
+
+@bp.route("/api/config/logo/reset", methods=["POST"])
+@_login_required
+def api_config_logo_reset():
+    """Retire le logo personnalise : retour au logo livre avec l'application."""
+    cfg = get_config()
+    company = dict(cfg.get("company", {}))
+    old = company.get("logo_file_name") or ""
+    if old and os.path.abspath(old).startswith(os.path.abspath(_logo_dir()) + os.sep):
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+    company["logo_file_name"] = ""
+    company["logo_base64"] = ""
+    cfg["company"] = company
+    save_config(cfg)
+    return jsonify({"ok": True})
+
+
+@bp.route("/config/logo", methods=["GET"])
+@_login_required
+def config_logo_preview():
+    """Apercu du logo actuellement imprime sur les factures."""
+    from app.domain.pdf import company_image_path
+    path = company_image_path(get_config().get("company", {}), "logo_file_name")
+    if not path:
+        return ("", 404)
+    return send_file(path, max_age=0)
 
 
 @bp.route("/api/config/sync", methods=["POST"])

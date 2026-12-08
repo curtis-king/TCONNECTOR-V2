@@ -57,6 +57,7 @@
 <div><label>Cle API SFEC (Sandbox)</label><input type="password" name="sandbox_api_key" value="" placeholder="Laisser vide pour conserver" autocomplete="new-password"><div class="desc">Utilisee quand l'environnement est Sandbox</div></div>
 <div><label>Environnement</label><select name="use_sandbox"><option value="true" {{ sb_t }}>Sandbox (test)</option><option value="false" {{ sb_f }}>Production</option></select></div>
 <div><label>SFEC active</label><select name="enabled"><option value="true" {{ en_t }}>Oui</option><option value="false" {{ en_f }}>Non</option></select></div>
+<div><label>Certification automatique</label><select name="auto_certify"><option value="true" {{ ac_t }}>Oui (a chaque synchronisation)</option><option value="false" {{ ac_f }}>Non (a la demande)</option></select><div class="desc">Non : rien n'est certifie tout seul ; selectionnez les factures a certifier dans Pending et Facturation.</div></div>
 <div><label>Statut pour certification</label><select name="certify_status">
 <option value="SAISI" {{ cs_sa }}>SAISI</option>
 <option value="CONFIRME" {{ cs_co }}>CONFIRME</option>
@@ -86,6 +87,7 @@
 <div><label>Pays</label><input type="text" name="country" value="{{ country | safe }}"></div>
 <div><label>Telephone</label><input type="text" name="phone" value="{{ phone | safe }}"></div>
 <div><label>Email</label><input type="email" name="email" value="{{ email | safe }}"></div>
+<div><label>Site web</label><input type="text" name="website" value="{{ website | safe }}"></div>
 <div><label>Devise</label><select name="currency"><option value="XAF" {{ cur_xaf }}>XAF (FCFA)</option><option value="USD" {{ cur_usd }}>USD</option></select></div>
 </div>
 <h2 style="margin-top:16px">Banque</h2>
@@ -104,6 +106,61 @@
 <div><label>Regime fiscal</label><input type="text" name="tax_regime" value="{{ tax_regime | safe }}"></div>
 <div><label>QR Code active</label><select name="qrcode_enabled"><option value="true" {{ qr_t }}>Oui</option><option value="false" {{ qr_f }}>Non</option></select></div>
 </div>
+<h2 style="margin-top:16px">Logo et modele de facture</h2>
+<div class="grid-2">
+<div><label>Logo de la societe</label>
+<div style="margin:6px 0"><img id="logo-preview" src="/config/logo?v={{ logo_cache }}" alt="Logo" style="max-width:160px;max-height:120px;background:#fff;border:1px solid #ccc;padding:4px" onerror="this.style.display='none'"></div>
+<input type="file" id="logo-file" accept="image/png,image/jpeg,image/webp,image/gif">
+<div class="desc">PNG, JPEG, WEBP ou GIF, 5 Mo maximum. Utilise sur les factures et les tickets.</div>
+<div style="margin-top:6px"><button type="button" class="btn btn-primary" onclick="uploadLogo()">Envoyer le logo</button>
+<button type="button" class="btn" onclick="resetLogo()">Retirer</button></div></div>
+<div><label>Modele de facture</label><select name="invoice_layout"><option value="sage" {{ layout_sage }}>Sage (Facture cpta)</option><option value="classique" {{ layout_classique }}>Classique (titre, bloc client, totaux colores)</option></select>
+<label style="margin-top:8px;display:block">Couleur d'accent (modele classique)</label><input type="color" name="invoice_accent_color" value="{{ invoice_accent_color | safe }}">
+<label style="margin-top:8px;display:block">Mentions sous le tableau (une par ligne)</label><textarea name="invoice_mentions" rows="4">{{ invoice_mentions | safe }}</textarea></div>
+</div>
+<script>
+function uploadLogo(){
+  var f=document.getElementById('logo-file').files[0];
+  if(!f){showToast('Choisissez une image','err');return}
+  var fd=new FormData();fd.append('logo',f);
+  fetch('/api/config/logo',{method:'POST',body:fd,credentials:'same-origin',headers:{'X-CSRF-Token':window.CSRF_TOKEN}})
+    .then(function(r){return r.json()}).then(function(r){
+      if(r.ok){showToast('Logo mis a jour','ok');var i=document.getElementById('logo-preview');i.style.display='';i.src='/config/logo?v='+Date.now()}
+      else showToast('Erreur: '+(r.error||'inconnue'),'err')})
+    .catch(function(e){showToast('Erreur reseau: '+e,'err')});
+}
+function resetLogo(){
+  fetch('/api/config/logo/reset',{method:'POST',credentials:'same-origin',headers:{'X-CSRF-Token':window.CSRF_TOKEN}})
+    .then(function(r){return r.json()}).then(function(r){
+      if(r.ok){showToast('Logo retire','ok');document.getElementById('logo-preview').src='/config/logo?v='+Date.now()}
+      else showToast('Erreur: '+(r.error||'inconnue'),'err')});
+}
+</script>
+<h2 style="margin-top:16px">Pied de page des factures</h2>
+<div class="desc" style="margin-bottom:8px">Texte imprime en bas de chaque facture (PDF et impression). Un bloc vide est masque. **texte** = gras.</div>
+<div class="grid-2">
+<div><label>Slogan</label><input type="text" name="footer_slogan" value="{{ footer_slogan | safe }}"></div>
+<div><label>Mentions legales (une par ligne)</label><textarea name="footer_legal" rows="4">{{ footer_legal | safe }}</textarea></div>
+<div><label>Banques (une par ligne)</label><textarea name="footer_banks" rows="4">{{ footer_banks | safe }}</textarea></div>
+<div><label>Sites / coordonnees (Nom | telephone | email | adresse | site web)</label><textarea name="footer_sites" rows="4">{{ footer_sites | safe }}</textarea></div>
+</div>
+<button type="button" class="btn" onclick="fillFooterFromCompany()">Remplir depuis les informations societe</button>
+<script>
+function fillFooterFromCompany(){
+  var f=document.getElementById('form-company');
+  var v=function(n){var e=f.elements[n];return e?e.value.trim():''};
+  var legal=[];
+  if(v('name'))legal.push('**'+v('name')+'**');
+  if(v('tax_number'))legal.push('**NIU :** '+v('tax_number'));
+  var rccm=[];
+  if(v('rc_number'))rccm.push('**RCCM :** '+v('rc_number'));
+  if(v('tax_regime'))rccm.push("**Regime d'imposition :** "+v('tax_regime'));
+  if(rccm.length)legal.push(rccm.join('   '));
+  f.elements['footer_legal'].value=legal.join('\n');
+  f.elements['footer_banks'].value=[v('bank_name'),v('bank_account'),v('bank_iban')].filter(Boolean).join(' - ');
+  f.elements['footer_sites'].value=[v('name'),v('phone'),v('email'),[v('address'),v('city')].filter(Boolean).join(', '),v('website')].join(' | ').replace(/( \| )+$/,'');
+}
+</script>
 <div style="margin-top:16px"><button type="submit" class="btn btn-primary">Sauvegarder</button></div>
 </form></div>
 <div class="tab-content" id="tab-sync">

@@ -32,8 +32,10 @@ Source : doc officielle « Certifier une facture » (endpoint `POST /api/v1/invo
 | `recipient_email` | string | ⚠️ selon type | ⚠️ envoyé, **non affiché** |
 | `is_recipient_taxable` | boolean | ✅ | ⚠️ envoyé, **non affiché** |
 
-> Règle : si `recipient_type = business|government`, `recipient_name` **et** `recipient_niu` sont requis.
-> `individual` : champs libres. `government`/`foreign` : adresse, tél, email requis.
+> Règle (mise à jour du 2026-12-04) : si `recipient_type = business`, `recipient_name`,
+> `recipient_niu` (16-17 car.), `recipient_phone` **et** `recipient_email` (format valide) sont requis.
+> `individual` : champs libres. `government`/`foreign` : nom, téléphone et email requis ; NIU facultatif,
+> adresse non exigée en pratique par le sandbox.
 
 ### 1.3 Montants & totaux (tous `number`, sans devise, cohérents)
 

@@ -38,7 +38,20 @@
   Derniere sync: {{ last_sync }} · Pull auto: {{ sage_pull_days }} jours
 </span>
 </div><div class="card"><h2>Factures (<span id="inv-count">0</span>)</h2>
+<div style="margin-bottom:10px">
+{% if auto_certify %}<span class="badge badge-ok">Certification automatique : activee</span>
+{% else %}<span class="badge badge-warn">Certification automatique : desactivee</span>
+<span style="font-size:12px;color:#94a3b8">Cochez les factures a certifier, sur une ou plusieurs pages, puis lancez la certification.</span>{% endif %}
+{% if not sfec_ready %}<span class="badge badge-err">SFEC non utilisable (desactivee ou cle API manquante)</span>{% endif %}
+</div>
+<div class="batch-bar" id="bill-bar">
+<button type="button" class="btn btn-sm btn-success" id="bill-go" disabled onclick="certifyBillingSelection()"><span>Certifier la selection (<span class="batch-count" id="bill-count">0</span>)</span></button>
+<button type="button" class="btn btn-sm" onclick="billClear()">Effacer la selection</button>
+<span style="font-size:12px;color:#94a3b8">Environnement SFEC : <b>{{ 'Sandbox (test)' if sfec_env == 'sandbox' else 'Production' }}</b> &middot; une facture apres l'autre</span>
+</div>
+<div id="batch-status-billing"></div>
 <table><thead><tr>
+<th class="batch-cell"><input type="checkbox" id="bill-master" onchange="billToggleAll(this)" aria-label="Tout selectionner sur la page"{% if not sfec_ready %} disabled{% endif %}></th>
 <th data-sort="numero" onclick="toggleSort('numero')">Numero<span id="sort_numero"></span></th>
 <th data-sort="date_facture" onclick="toggleSort('date_facture')">Date<span id="sort_date_facture"></span></th>
 <th data-sort="tiers_nom" onclick="toggleSort('tiers_nom')">Tiers<span id="sort_tiers_nom"></span></th>
@@ -49,7 +62,7 @@
 <th>Type</th>
 <th>SFEC</th><th>Sage</th><th>Actions</th>
 </tr></thead>
-<tbody id="inv-body"><tr><td colspan="13" style="text-align:center;color:#64748b">Chargement...</td></tr></tbody>
+<tbody id="inv-body"><tr><td colspan="14" style="text-align:center;color:#64748b">Chargement...</td></tr></tbody>
 </table>
 <div id="inv-pagination" style="margin-top:10px"></div></div><script>
 window.NATIVE_ALERTS = true;
@@ -77,6 +90,52 @@ if(ss==="EN_COURS"){return '<span class="badge badge-warn">En attente</span>';}
 if(ss==="ERREUR"){return '<span class="badge badge-err">Erreur</span>'+cb;}
 if(t.statut==="brouillon"){return '<span class="badge badge-info">A valider</span>';}
 return '<span class="badge badge-info">A certifier</span>'+cb;}
+var BILL_READY={{ 'true' if sfec_ready else 'false' }};
+var BILL_ENV={{ ('Sandbox (test)' if sfec_env == 'sandbox' else 'Production') | tojson }};
+var billSel={};      // id -> element selectionne (conserve entre pages et filtres)
+var billPage={};     // id -> element affiche sur la page courante
+function billEligible(t){
+var ss=t.sfec_statut||"";
+if(t.sfec_pending_sage)return false;
+if(ss==="CERTIFIE"||ss==="DEJA_CERTIFIE"||ss==="A_SURVEILLER"||ss==="EN_COURS")return false;
+return t.statut!=="brouillon";}
+function selCell(t){
+billPage[t.id]=t;
+if(!BILL_READY||!billEligible(t)){return '<td class="batch-cell"><input type="checkbox" disabled title="'+(BILL_READY?"Non certifiable (deja certifiee, en cours, a surveiller ou brouillon)":"SFEC non utilisable")+'"></td>';}
+return '<td class="batch-cell"><input type="checkbox" class="batch-cb" data-id="'+escAttr(t.id)+'" aria-label="Selectionner '+escAttr(t.numero)+'"'+(billSel[t.id]?' checked':'')+'></td>';}
+function billTrack(cb){
+var id=cb.getAttribute("data-id"),t=billPage[id];
+if(!t)return;
+if(cb.checked){billSel[id]={id:t.id,numero:t.numero,source:t.source,type_doc:t.type_doc,label:t.numero};}else{delete billSel[id];}}
+window.batchOnCheck=function(cb){billTrack(cb);billRefresh();};
+function billRefresh(){
+var n=Object.keys(billSel).length;
+document.getElementById("bill-count").textContent=n;
+document.getElementById("bill-go").disabled=!n||!!window._batchRunning;
+var boxes=document.querySelectorAll("#inv-body input.batch-cb"),on=0,i;
+for(i=0;i<boxes.length;i++){if(boxes[i].checked)on++;}
+var m=document.getElementById("bill-master");
+if(m){m.checked=boxes.length>0&&on===boxes.length;m.indeterminate=on>0&&on<boxes.length;}}
+function billToggleAll(master){
+// l'etat de la case maitre est lu AVANT la boucle : billRefresh() la recalcule
+var state=master.checked,boxes=document.querySelectorAll("#inv-body input.batch-cb"),i;
+for(i=0;i<boxes.length;i++){boxes[i].checked=state;billTrack(boxes[i]);}
+billRefresh();}
+function billClear(){billSel={};var boxes=document.querySelectorAll("#inv-body input.batch-cb"),i;
+for(i=0;i<boxes.length;i++){boxes[i].checked=false;}billRefresh();}
+function certifyBillingSelection(){
+var items=Object.keys(billSel).map(function(k){return billSel[k];});
+// les avoirs apres les ventes : un avoir peut dependre de la facture d'origine
+items.sort(function(a,b){return (a.type_doc==="avoir"?1:0)-(b.type_doc==="avoir"?1:0);});
+batchLaunch({items:items,statusId:"batch-status-billing",verb:"Certification",
+confirmText:"Certifier "+items.length+" facture(s) sur SFEC ("+BILL_ENV+") ?\nLa certification est definitive.",
+runOne:function(it){
+var payload=(it.source==="sage"&&it.numero)?{invoice_id:it.numero,by:"numero"}:{invoice_id:"INV-"+it.id};
+return api("POST","/api/sfec/certify",payload).then(function(r){var res=batchResultOf(r);if(res.ok){it.done=true;}return res;});},
+onDone:function(){
+// seules les factures certifiees sortent de la selection ; echecs et non traitees restent cochees
+Object.keys(billSel).forEach(function(k){if(billSel[k].done){delete billSel[k];}});
+render();}});}
 function sageCell(t){
 if(t.synced_sage){return '<span class="badge badge-ok" title="'+esc(t.sage_piece||"")+'">Dans Sage</span>';}
 if(t.source==="sage"){return '<span class="badge badge-info">Importe</span>';}
@@ -86,7 +145,7 @@ function invRow(t){
 var s=t.statut||"";
 var sb=(s==="valide"||s==="a_comptabilise"||s==="comptabilise")?"badge-ok":(s==="a_comptabiliser")?"badge-warn":(s==="brouillon")?"badge-info":"badge-err";
 var rest=t.montant_restant||0,u="/billing/invoice/"+t.id;
-return '<tr><td><a href="'+u+'" style="color:#38bdf8;text-decoration:none">'+esc(t.numero)+'</a></td>'
+return '<tr>'+selCell(t)+'<td><a href="'+u+'" style="color:#38bdf8;text-decoration:none">'+esc(t.numero)+'</a></td>'
 +'<td>'+esc(t.date_facture)+'</td><td>'+esc(t.tiers_nom)+'</td>'
 +'<td style="text-align:right">'+fmt(t.montant_ht)+'</td><td style="text-align:right">'+fmt(t.montant_tva)+'</td><td style="text-align:right">'+fmt(t.montant_ttc)+'</td>'
 +'<td style="text-align:right">'+fmt(rest)+'</td>'
@@ -114,13 +173,13 @@ p.innerHTML=html;}
 function render(){
 setArrows();
 api("GET","/api/invoices/list?"+buildQ()).then(function(d){
-var tb=document.getElementById("inv-body");tb.innerHTML="";
-if(!d.invoices.length){tb.innerHTML='<tr><td colspan="13" style="text-align:center;color:#64748b">Aucune facture</td></tr>';}
+var tb=document.getElementById("inv-body");tb.innerHTML="";billPage={};
+if(!d.invoices.length){tb.innerHTML='<tr><td colspan="14" style="text-align:center;color:#64748b">Aucune facture</td></tr>';}
 else{for(var i=0;i<d.invoices.length;i++){tb.innerHTML+=invRow(d.invoices[i]);}}
 document.getElementById("inv-count").textContent=d.total;
 if(d.stats){updateStats(d.stats);}
 updateExportLink();
-paginate(d);
+paginate(d);billRefresh();
 }).catch(function(e){showToast("Erreur: "+e,"err");});}
 function buildExportUrl(){
   var p=new URLSearchParams();
