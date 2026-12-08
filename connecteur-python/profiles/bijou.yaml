@@ -1,0 +1,11 @@
+# Profil BIJOU — base historique du connecteur.
+#
+# Ne contient volontairement AUCUNE surcharge : BIJOU correspond au socle
+# `sage_core`. Ce fichier existe pour documenter l'installation et servir de
+# cible au match automatique (`db.profile: auto`).
+name: bijou
+description: Base BIJOU (schéma historique, DO_TotalTTC et DO_NetAPayer présents).
+extends: sage_core
+
+match:
+  database: "BIJOU"

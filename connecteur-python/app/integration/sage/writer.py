@@ -50,6 +50,41 @@ def _trunc(val, length):
     return str(val or "").strip()[:length]
 
 
+def _contact_field_len(column, default):
+    """Longueur d'écriture d'un champ tiers (surcharge de profil prioritaire)."""
+    try:
+        from app.integration.sage.profiles import max_lengths
+        value = max_lengths().get(column)
+        if isinstance(value, int) and value > 0:
+            return value
+    except Exception:  # noqa: BLE001
+        pass
+    return default
+
+
+def _contact_required_defaults(ctype):
+    """Valeurs par defaut des colonnes obligatoires de F_COMPTET.
+
+    Exemple FOMICO : `CG_NumPrinc` est NOT NULL ; le profil fournit
+    `411000` pour un client et `401000` pour un fournisseur.
+    """
+    try:
+        from app.integration.sage.profiles import required_defaults
+        defaults = required_defaults()
+    except Exception:  # noqa: BLE001
+        return {}
+    role = "client" if ctype == 0 else "fournisseur"
+    result = {}
+    for column, value in defaults.items():
+        if isinstance(value, dict):
+            value = (value.get(role) or value.get("client")
+                     or value.get("fournisseur") or "")
+        value = str(value or "")
+        if value:
+            result[str(column)] = value
+    return result
+
+
 def write_contact_to_sage(contact):
     """Cree le tiers dans Sage F_COMPTET (idempotent).
 
@@ -62,7 +97,7 @@ def write_contact_to_sage(contact):
     code = _trunc(contact.get("code", ""), 17)
     if not code:
         return {"success": False, "error": "code contact vide"}
-    nom = _trunc(contact.get("nom", "") or code, 69)
+    nom = _trunc(contact.get("nom", "") or code, _contact_field_len("CT_Intitule", 69))
     ctype = _CONTACT_TYPE_MAP.get(str(contact.get("type", "client")).lower(), 0)
 
     cursor_ctx = _get_sage_cursor()
@@ -88,12 +123,11 @@ def write_contact_to_sage(contact):
                     logger.warning(msg)
                     return {"success": False, "error": msg}
             else:
-                cur.execute("""
-                    INSERT INTO F_COMPTET (
-                        CT_Num, CT_Intitule, CT_Type, CT_Identifiant,
-                        CT_Telephone, CT_EMail, CT_Adresse, CT_Ville, CT_Pays
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (
+                columns = [
+                    "CT_Num", "CT_Intitule", "CT_Type", "CT_Identifiant",
+                    "CT_Telephone", "CT_EMail", "CT_Adresse", "CT_Ville", "CT_Pays",
+                ]
+                values = [
                     code, nom, ctype,
                     _trunc(contact.get("niu", ""), 25),
                     _trunc(contact.get("telephone", ""), 21),
@@ -101,7 +135,24 @@ def write_contact_to_sage(contact):
                     _trunc(contact.get("adresse", ""), 35),
                     _trunc(contact.get("ville", ""), 35),
                     _trunc(contact.get("pays", "") or "CG", 35),
-                ))
+                ]
+                # Colonnes obligatoires declarees par le profil (FOMICO :
+                # CG_NumPrinc NOT NULL). Verifiees dans INFORMATION_SCHEMA
+                # pour ne rien casser sur une base ou elles n'existent pas.
+                from app.integration.sage.schema import _has_col
+                for column, value in _contact_required_defaults(ctype).items():
+                    if column in columns:
+                        continue
+                    if not _has_col("third_party", column):
+                        continue
+                    columns.append(column)
+                    values.append(value)
+                placeholders = ", ".join("?" for _ in columns)
+                cur.execute(
+                    "INSERT INTO F_COMPTET ({}) VALUES ({})".format(
+                        ", ".join(columns), placeholders),
+                    tuple(values),
+                )
 
         with get_sqlite_cursor() as cur:
             cur.execute("""
@@ -172,7 +223,6 @@ def write_invoice_to_sage(invoice):
     doc_type = dc["avoir_type"] if is_avoir else dc["vente_type"]
     sign = -1 if is_avoir else 1
 
-    tiers_col = "DO_Tiers"
     sage_tiers = ensure_contact_in_sage(invoice.get("tiers_code", ""))
     if not sage_tiers.get("success"):
         err = sage_tiers.get("error", "tiers non resolu")
@@ -187,24 +237,37 @@ def write_invoice_to_sage(invoice):
 
     try:
         with cursor_ctx as cur:
-            sql = """
-                INSERT INTO F_DOCENTETE (
-                    DO_Domaine, DO_Type, DO_Piece, DO_Date,
-                    {tiers_col}, DO_Ref, DO_TotalHT, DO_CodeTaxe1, DO_Taxe1,
-                    DO_TotalTTC, DO_NetAPayer, DO_Statut, DO_Valide
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """.format(tiers_col=tiers_col)
-
-            cur.execute(sql, (
+            from app.integration.sage.schema import _get_tiers_col, _has_col
+            tiers_col = _get_tiers_col() or "DO_Tiers"
+            columns = [
+                "DO_Domaine", "DO_Type", "DO_Piece", "DO_Date",
+                tiers_col, "DO_Ref", "DO_TotalHT", "DO_CodeTaxe1", "DO_Taxe1",
+            ]
+            values = [
                 dc["vente_domaine"], doc_type, numero, date_val,
                 tiers_val, invoice.get("reference", ""),
                 sign * invoice.get("montant_ht", 0),
                 code_entete,
                 sign * invoice.get("montant_tva", 0),
-                sign * invoice.get("montant_ttc", 0),
-                sign * invoice.get("montant_ttc", 0),
-                2, 1
-            ))
+            ]
+            # Colonnes optionnelles selon la generation Sage : FOMICO ne
+            # possede ni DO_TotalTTC ni DO_NetAPayer.
+            for column, value in (
+                ("DO_TotalTTC", sign * invoice.get("montant_ttc", 0)),
+                ("DO_NetAPayer", sign * invoice.get("montant_ttc", 0)),
+                ("DO_Statut", 2),
+                ("DO_Valide", 1),
+            ):
+                if _has_col("documents", column):
+                    columns.append(column)
+                    values.append(value)
+
+            placeholders = ", ".join("?" for _ in columns)
+            cur.execute(
+                "INSERT INTO F_DOCENTETE ({}) VALUES ({})".format(
+                    ", ".join(columns), placeholders),
+                tuple(values),
+            )
 
             lignes = invoice.get("lignes", [])
             for ligne in lignes:
@@ -251,6 +314,21 @@ def read_invoices_from_sage(sage_pull_days=None, force_all=False):
         return []
 
     try:
+        from app.integration.sage.schema import (
+            credit_type_case, get_table_map, resolve_doc_field,
+            sales_doc_types,
+        )
+
+        # Peuple le cache de colonnes utilise par le profil (idempotent).
+        get_table_map()
+        doc_types = sales_doc_types()
+        types_in = ", ".join(str(item) for item in doc_types) or "6, 7, 8"
+        # Replis adaptatifs : DO_TotalTTC / DO_NetAPayer sont absents chez
+        # FOMICO, le profil fournit HT + taxes et TTC comme reste a payer.
+        ttc_expr = resolve_doc_field("montant_ttc") or "ISNULL(d.DO_TotalHT, 0)"
+        restant_expr = resolve_doc_field("montant_restant") or ttc_expr
+        type_doc_case = credit_type_case("d")
+
         with cursor_ctx as cur:
             # I3 : détection dynamique des colonnes SFEC_* — la migration
             # n'a jamais été lancée sur BIJOU, donc on ne peut pas les
@@ -326,7 +404,7 @@ def read_invoices_from_sage(sage_pull_days=None, force_all=False):
                     d.DO_Domaine AS sage_domaine,
                     d.DO_Type AS sage_type,
                     d.DO_Piece AS sage_piece,
-                    CASE WHEN d.DO_Type IN (7, 8) THEN 'avoir' ELSE 'vente' END AS type_doc,
+                    {type_doc_case} AS type_doc,
                     '' AS reference_invoice_id,
                     ISNULL(TRY_CONVERT(VARCHAR(10), d.DO_Date, 120), '') AS date_facture,
                     ISNULL(d.DO_Tiers, '') AS tiers_code,
@@ -342,8 +420,8 @@ def read_invoices_from_sage(sage_pull_days=None, force_all=False):
                     {_ct('CT_Pays')} AS tiers_pays,
                     ISNULL(d.DO_Ref, '') AS reference,
                     ISNULL(d.DO_TotalHT, 0) AS montant_ht,
-                    ISNULL(d.DO_TotalTTC, 0) AS montant_ttc,
-                    ISNULL(d.DO_NetAPayer, 0) AS montant_restant,
+                    {ttc_expr} AS montant_ttc,
+                    {restant_expr} AS montant_restant,
                     d.DO_Statut AS statut_code,
                     ISNULL(d.DO_Valide, 0) AS valide,
                     CASE
@@ -355,7 +433,7 @@ def read_invoices_from_sage(sage_pull_days=None, force_all=False):
                     {sfec_select}
                 FROM F_DOCENTETE d
                 {join_tiers}
-                WHERE d.DO_Domaine = 0 AND d.DO_Type IN (6, 7, 8)
+                WHERE d.DO_Domaine = 0 AND d.DO_Type IN ({types_in})
                 {date_filter}
                 ORDER BY d.DO_Date DESC
             """
@@ -387,9 +465,14 @@ def read_invoices_from_sage(sage_pull_days=None, force_all=False):
                     inv["sage_type"] = int(float(str(inv["sage_type"])))
                 except (ValueError, TypeError):
                     inv["sage_type"] = 0
-                if inv["sage_type"] in (7, 8) or inv.get("montant_ttc", 0) < 0:
-                    # Avoir Sage (7) ou retour de vente (8), ou facture negative :
-                    # le miroir doit le distinguer d'une vente.
+                from app.integration.sage.schema import is_credit_document
+                if (is_credit_document(inv["sage_type"],
+                                       inv.get("montant_ht", 0))
+                        or inv.get("montant_ttc", 0) < 0):
+                    # Avoir selon le profil actif : type + signe (FOMICO)
+                    # ou type seul (BIJOU) ; un montant negatif reste un
+                    # avoir meme sur un type neutre. Le miroir doit le
+                    # distinguer d'une vente.
                     inv["type_doc"] = "avoir"
                 try:
                     inv["valide"] = 1 if int(float(str(inv.get("valide", 0) or 0))) == 1 else 0

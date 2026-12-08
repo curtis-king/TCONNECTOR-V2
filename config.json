@@ -1,0 +1,110 @@
+{
+  "db": {
+   "server": "localhost",
+    "port": 1433,
+    "database": "STE FOMICO SARLU TEST",
+    "user": "sageUser",
+    "password": "1lHOd2VyYDsdHUhC",
+    "trusted_connection": true,
+    "encrypt": false,
+    "trust_server_certificate": true,
+    "pool_max": 10,
+    "pool_min": 2,
+    "pool_idle_timeout_ms": 30000,
+    "connection_timeout_ms": 15000,
+    "request_timeout_ms": 30000,
+    "polling_interval_ms": 120000,
+    "polling_enabled": true,
+    "sage_pull_days": 7,
+    "sage_facture_type": 6,
+    "sage_facture_compta_type": 7,
+    "sage_avoir_type": null,
+    "sage_retour_type": null
+  },
+  "sfec": {
+    "enabled": true,
+    "lookup_ttl_s": 7200,
+    "api_key": "",
+    "sandbox_api_key": "9095dbafc6d39778c4bd72f95b898b99d928f9397c8a0461f3c3f07bb2892265",
+    "base_url": "https://api.sfec.gouv.cg",
+    "sandbox_url": "https://sandbox.api.sfec.gouv.cg",
+    "use_sandbox": true,
+    "certify_status": "A COMPTABILISER"
+  },
+  "company": {
+    "name": "SARL FOMICO",
+    "slogan": "",
+    "address": "1 Rue de la Piscine, DIATA",
+    "city": "Brazzaville",
+    "country": "CONGO",
+    "phone": "05 683 47 47 / 06 406 33 44",
+    "email": "contact@fomico-industries.com",
+    "website": "www.fomico-industries.com",
+    "tax_number": "M21 000000 197 882 M",
+    "rc_number": "CG-BZV-01-2021-B13-00240",
+    "cnss_number": "12028418/94",
+    "logo_base64": "",
+    "logo_file_name": "app/web/static/branding/fomico_logo.jpg",
+    "currency": "XAF",
+    "currency_symbol": "FCFA",
+    "default_payment_terms": "Net 30",
+    "bank_name": "UBA BANK",
+    "bank_account": "CG39 30016-06902-90201100280-29",
+    "bank_iban": "",
+    "bank_swift": "",
+    "invoice_prefix": "INV-",
+    "invoice_next_number": 5,
+    "invoice_notes": "",
+    "invoice_footer": "",
+    "tax_regime": "",
+    "qrcode_enabled": true
+  },
+  "queue": {
+    "max_concurrent": 5,
+    "max_retries": 4,
+    "retry_base_delay_ms": 2000,
+    "max_queue_size": 10000,
+    "job_timeout_ms": 60000
+  },
+  "validation": {
+    "strict_mode": true,
+    "tolerance_amount": 0.01,
+    "ttc_sage_tolerance": 1.0,
+    "max_additional_tax_rate": 10,
+    "cent_tax_rate": 5,
+    "additional_tax_codes": {
+      "3": "TAR"
+    },
+    "additional_tax_labels": {
+      "3": "Taxe supplementaire 3 %"
+    }
+  },
+  "notifications": {
+    "enabled": true,
+    "events": [
+      "invoice:synced",
+      "invoice:validation_error",
+      "queue:dlq_added",
+      "db:connection_failed",
+      "db:polling_error"
+    ]
+  },
+  "rate_limit": {
+    "daily_max": 2500,
+    "per_minute_max": 100,
+    "alert_threshold_percent": 80
+  },
+  "dashboard": {
+    "port": 3000,
+    "host": "0.0.0.0",
+    "auth_enabled": true,
+    "session_secret": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiYWRtaW4iOnRydWUsImlhdCI6MTUxNjIzOTAyMn0.KMUFsIDTnFmyG3nMiGM6H9FNFUROf3wh7SmqJp-QV30",
+    "login_email": "admin@example.com",
+    "login_password": "",
+    "session_max_age_hours": 24
+  },
+  "pos": {
+    "stock_control": true
+  },
+  "log_level": "info"
+}

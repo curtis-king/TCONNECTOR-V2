@@ -34,8 +34,22 @@
 <button type="button" class="btn btn-success" onclick="testDb()">Tester la connexion</button>
 <div id="db-test" style="margin-top:8px"></div>
 </div>
-</form></div>
-<div class="tab-content" id="tab-sfec">
+</form>
+<div style="margin-top:24px;border-top:1px solid #e5e7eb;padding-top:16px">
+<h2>Profil de schema Sage</h2>
+<div class="desc" style="margin-bottom:12px">Le profil decrit les differences entre bases Sage (colonnes de repli, sens des types, valeurs obligatoires). Fichiers versionnes dans <code>profiles/*.yaml</code>.</div>
+<div class="grid-2">
+<div><label>Profil actif</label><div id="profile-active" style="font-weight:600">Chargement...</div><div class="desc">Chaine d'heritage : profil puis sage_core</div></div>
+<div><label>Base connectee</label><div id="profile-db" style="font-weight:600">-</div><div class="desc">Tables detectees via INFORMATION_SCHEMA</div></div>
+</div>
+<div class="grid-2" style="margin-top:12px">
+<div><label>Selection</label><select id="profile-select"><option value="auto">auto (detection par base)</option></select></div>
+<div style="display:flex;align-items:flex-end;gap:8px"><button type="button" class="btn btn-primary" onclick="saveProfile()">Appliquer</button><button type="button" class="btn btn-success" onclick="loadProfile()">Revalider</button></div>
+</div>
+<div id="profile-details" style="margin-top:12px"></div>
+<div id="profile-status" style="margin-top:8px"></div>
+</div>
+</div>
 <h2 style="margin-bottom:16px">Configuration API SFEC</h2>
 <form id="form-sfec" onsubmit="event.preventDefault();saveForm('form-sfec','/api/config/sfec')">
 <div class="grid-2">
@@ -176,4 +190,43 @@ function testDb(){document.getElementById("db-test").textContent="Test en cours.
 function testSfec(){document.getElementById("sfec-test").textContent="Test en cours...";api("GET","/api/sfec/test").then(function(d){document.getElementById("sfec-test").innerHTML=d.connected?'<span class="badge badge-ok">Connecte: '+d.url+'</span>':'<span class="badge badge-err">Deconnecte</span>'})}
 function applyConfig(){showToast("Application de la configuration...","info");api("POST","/api/config/reload").then(function(d){showToast(d.message||"OK","ok");}).catch(function(e){showToast("Erreur: "+e,"err")})}
 function importConfig(input){var file=input.files[0];if(!file)return;var reader=new FileReader();reader.onload=function(e){try{var cfg=JSON.parse(e.target.result);document.getElementById("import-status").textContent="Importation...";api("POST","/api/config/import",cfg).then(function(d){if(d.ok){showToast("Config importee! Rechargement...","ok");setTimeout(function(){location.reload()},1500)}else{showToast("Erreur: "+d.error,"err")}})}catch(err){showToast("JSON invalide: "+err,"err")}};reader.readAsText(file)}
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]})}
+function loadProfile(){
+  var status=document.getElementById("profile-status");
+  status.innerHTML='<span class="badge badge-info">Verification...</span>';
+  api("GET","/api/config/profile").then(function(r){
+    if(!r.ok){status.innerHTML='<span class="badge badge-err">'+esc(r.error||"Erreur")+'</span>';return;}
+    var a=r.active||{}, insp=r.inspect||{}, chk=r.check||{};
+    document.getElementById("profile-active").textContent=(a.name||"?")+" ("+(a.source||"integre")+")";
+    document.getElementById("profile-db").textContent=(insp.database||"?")+" - "+((insp.tables||{}).documents||"table inconnue");
+    var sel=document.getElementById("profile-select");
+    sel.innerHTML='<option value="auto">auto (detection par base)</option>';
+    (r.profiles||[]).forEach(function(n){var o=document.createElement("option");o.value=n;o.textContent=n;if(n===(a.requested||"auto"))o.selected=true;sel.appendChild(o)});
+    if((a.requested||"auto")==="auto")sel.value="auto";
+    var lines=[];
+    if(insp.error)lines.push('<div><span class="badge badge-err">Sage</span> '+esc(insp.error)+'</div>');
+    Object.keys(insp.fields||{}).forEach(function(f){
+      var v=insp.fields[f];
+      lines.push('<div style="margin:4px 0"><strong>'+esc(f)+'</strong> : '+esc(v.label)+' '+(v.ok?'<span class="badge badge-ok">OK</span>':'<span class="badge badge-err">absent</span>')+'</div>');
+    });
+    if((insp.missing_columns||[]).length)lines.push('<div class="desc">Colonnes absentes : '+esc(insp.missing_columns.join(", "))+'</div>');
+    var bad=(chk.errors||[]), warn=(chk.warnings||[]);
+    if(chk.error)bad=[chk.error].concat(bad);
+    bad.forEach(function(m){lines.push('<div><span class="badge badge-err">Erreur</span> '+esc(m)+'</div>')});
+    warn.forEach(function(m){lines.push('<div><span class="badge badge-warn">Avertissement</span> '+esc(m)+'</div>')});
+    if(!bad.length&&!warn.length&&!insp.error)lines.push('<div><span class="badge badge-ok">Aucune anomalie detectee</span></div>');
+    document.getElementById("profile-details").innerHTML=lines.join("");
+    var niveau=bad.length?"err":(warn.length?"warn":"ok");
+    var libelle=bad.length?"Profil invalide":(warn.length?"Valide avec avertissements":"Profil valide");
+    status.innerHTML='<span class="badge badge-'+niveau+'">'+libelle+'</span>';
+  }).catch(function(e){status.innerHTML='<span class="badge badge-err">'+esc(e)+'</span>'});
+}
+function saveProfile(){
+  var v=document.getElementById("profile-select").value;
+  api("POST","/api/config/profile",{profile:v}).then(function(r){
+    if(r.ok){showToast("Profil applique: "+r.profile,"ok");loadProfile();}
+    else{showToast("Erreur: "+(r.error||"inconnu"),"err")}
+  }).catch(function(e){showToast("Erreur: "+e,"err")});
+}
+if(document.getElementById("tab-db")){loadProfile()}
 </script>

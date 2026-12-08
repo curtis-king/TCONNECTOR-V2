@@ -1,0 +1,49 @@
+# Profil FOMICO — STE FOMICO SARLU TEST.
+#
+# Écarts constatés par rapport à BIJOU (voir
+# docs/corrections/comparaison-schema-bijou-fomico.md) :
+#   - F_DOCENTETE n'a ni DO_TotalTTC ni DO_NetAPayer ;
+#   - DO_Type = 7 désigne une facture comptabilisée (majoritairement positive),
+#     pas un avoir : la qualité d'avoir exige donc un montant négatif ;
+#   - F_COMPTET.CG_NumPrinc est NOT NULL (compte général obligatoire) ;
+#   - les libellés de tiers sont limités à 35 caractères (contre 69).
+name: fomico
+description: Base STE FOMICO SARLU TEST (Sage 100 génération récente).
+extends: sage_core
+
+match:
+  database: "STE FOMICO SARLU TEST"
+
+documents:
+  types:
+    facture: [6]
+    avoir: [7]
+    retour: [8]
+    # Type 7 = facture comptabilisée chez FOMICO : seul un montant négatif
+    # en fait un avoir.
+    credit_requires_negative: true
+
+  fields:
+    montant_ttc:
+      fallback:
+        - DO_TotalTTC
+        - "sum:DO_TotalHT,DO_Taxe1,DO_Taxe2,DO_Taxe3"
+    montant_tva:
+      fallback:
+        - "sub:DO_TotalTTC,DO_TotalHT"
+        - "sum:DO_Taxe1,DO_Taxe2,DO_Taxe3"
+    montant_restant:
+      fallback:
+        - DO_NetAPayer
+        - "@montant_ttc"
+
+third_party:
+  required_defaults:
+    CG_NumPrinc:
+      # Comptes collectifs constates dans F_COMPTEG / F_COMPTET :
+      # 411100 « CLIENTS A CREDIT » est le compte de 32 tiers sur 33,
+      # 411000 « CLIENTS COMPTANT » pour le reste.
+      client: "411100"
+      fournisseur: "401000"
+  max_lengths:
+    CT_Intitule: 35

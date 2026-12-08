@@ -1,0 +1,4 @@
+2026-11-06 11:28:05,082 [t-connector.print_hijack] INFO: [WATCH] Surveillance active: IN=/home/snackeyes/Documents/projets/TCONNECTOR-V2/connecteur-python/data/WATCH/IN, imprimante='', wait_certif=True, timeout=15 min, dedup=10 min, dry_run=False
+2026-11-06 11:29:52,394 [t-connector.print_hijack] INFO: [WATCH] Watcher arrete
+2026-11-06 11:30:21,798 [t-connector.print_hijack] INFO: [WATCH] Surveillance active: IN=/home/snackeyes/Documents/projets/TCONNECTOR-V2/connecteur-python/data/WATCH/IN, imprimante='', wait_certif=True, timeout=15 min, dedup=10 min, dry_run=False
+2026-11-09 09:36:14,507 [t-connector.print_hijack] INFO: [WATCH] Surveillance active: IN=/home/snackeyes/Documents/projets/TCONNECTOR-V2/connecteur-python/data/WATCH/IN, imprimante='', wait_certif=True, timeout=15 min, dedup=10 min, dry_run=False

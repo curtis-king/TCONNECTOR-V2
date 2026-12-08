@@ -81,9 +81,13 @@ def _mirror_fields(sage_inv):
         sage_domaine = int(float(sage_inv.get("sage_domaine", 0) or 0))
     except (TypeError, ValueError):
         sage_domaine = 0
+    from app.integration.sage.schema import is_credit_document
+    # Un document de type neutre mais au montant negatif reste un avoir
+    # (ancienne regle conservee : la base peut en contenir hors des types
+    # 7/8, quel que soit le profil).
     type_doc = "avoir" if (
         sage_inv.get("type_doc") == "avoir"
-        or sage_type in (7, 8)
+        or is_credit_document(sage_type, montant_ht)
         or montant_ttc < 0
     ) else "vente"
 

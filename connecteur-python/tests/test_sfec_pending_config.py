@@ -5,7 +5,12 @@ from app.integration.sfec import pending_writes
 from app.sync import engine
 
 
-def test_defauts_reprise_sfec():
+def test_defauts_reprise_sfec(monkeypatch):
+    # Config neutre : le config.json local (non versionne) peut surcharger
+    # ces valeurs, alors que ce test verifie uniquement les defauts.
+    monkeypatch.setattr(pending_writes, "get_config", lambda: {})
+    monkeypatch.setattr(engine, "get_config", lambda: {})
+
     assert pending_writes.flush_batch() == 20
     assert pending_writes.pending_log_every() == 10
     assert engine._flush_interval_s() == 30

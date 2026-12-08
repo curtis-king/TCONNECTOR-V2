@@ -1,6 +1,5 @@
 """Requêtes factures (ventes/achats), lignes et certifications vers Sage 100."""
 import logging
-from contextlib import nullcontext
 from datetime import datetime
 
 from app.integration.sage.connection import get_cursor
@@ -8,9 +7,9 @@ from app.integration.sage.queries.document_lines import (
     fetch_doc_lines, fetch_doc_lines_batch,
 )
 from app.integration.sage.schema import (
-    _TABLE_COLUMNS, _col_expr, _detect_sfec_columns, _get_tiers_col,
-    _has_col, _refresh_sfec_columns, _tiers_name_expr, credit_doc_types,
-    get_domain_config, get_table_map, sales_doc_types,
+    _TABLE_COLUMNS, _detect_sfec_columns, _get_tiers_col,
+    _refresh_sfec_columns, _tiers_name_expr, credit_type_case,
+    get_domain_config, get_table_map, resolve_doc_field, sales_doc_types,
 )
 from app.integration.sage.sql import quote_ident
 from app.integration.sage.values import _map_devise, _safe_float
@@ -42,16 +41,11 @@ def fetch_sales_invoices(updated_from=None, limit=None):
 
     limit_clause = "TOP {}".format(limit) if limit else "TOP 1000"
     doc_types = sales_doc_types(dc)
-    credit_types = credit_doc_types(dc)
     types_in = ", ".join(str(t) for t in doc_types)
-    credit_in = ", ".join(str(t) for t in credit_types)
     where = "WHERE d.DO_Domaine = {} AND d.DO_Type IN ({})".format(
         dc["vente_domain"], types_in
     )
-    type_doc_case = (
-        "CASE WHEN d.DO_Type IN ({}) THEN 'avoir' ELSE 'vente' END"
-        .format(credit_in)
-    )
+    type_doc_case = credit_type_case("d")
 
     tiers_col = _get_tiers_col()
     has_third_party = bool(t.get("third_party"))
@@ -91,12 +85,14 @@ def fetch_sales_invoices(updated_from=None, limit=None):
 
     doc_cols = _TABLE_COLUMNS.get(t["documents"].upper(), set())
 
-    has_ttc = "DO_TOTALTTC" in doc_cols
-    ttc_expr = "ISNULL(d.DO_TotalTTC, 0)" if has_ttc else "ISNULL(d.DO_TotalHT, 0) + ISNULL(d.DO_Taxe1, 0) + ISNULL(d.DO_Taxe2, 0) + ISNULL(d.DO_Taxe3, 0)"
-    tva_expr = "ISNULL(d.DO_TotalTTC - d.DO_TotalHT, 0)" if has_ttc else "ISNULL(d.DO_Taxe1, 0) + ISNULL(d.DO_Taxe2, 0) + ISNULL(d.DO_Taxe3, 0)"
+    # Expressions issues du profil de schéma : chaque repli est vérifié
+    # contre les colonnes réelles (DO_TotalTTC absent chez FOMICO, etc.).
+    ttc_expr = resolve_doc_field("montant_ttc") or "ISNULL(d.DO_TotalHT, 0)"
+    tva_expr = resolve_doc_field("montant_tva") or "0"
+    restant_expr = resolve_doc_field("montant_restant") or ttc_expr
 
     ref_select = "ISNULL(d.DO_Ref, '') AS reference" if "DO_REF" in doc_cols else "'' AS reference"
-    net_select = "ISNULL(d.DO_NetAPayer, {}) AS montant_restant".format(ttc_expr) if "DO_NETAPAYER" in doc_cols else "{} AS montant_restant".format(ttc_expr)
+    net_select = "{} AS montant_restant".format(restant_expr)
     valide_select = "ISNULL(d.DO_Valide, 0) AS valide" if "DO_VALIDE" in doc_cols else "0 AS valide"
     payment_select = "ISNULL(d.DO_ModeReglement, '') AS payment_method" if "DO_MODEREGLEMENT" in doc_cols else "'' AS payment_method"
     devise_select = "ISNULL(CAST(d.DO_Devise AS VARCHAR), '0') AS devise" if "DO_DEVISE" in doc_cols else "'0' AS devise"
@@ -222,14 +218,12 @@ def fetch_sales_invoices(updated_from=None, limit=None):
         return _fetch_sales_invoices_fallback(dc, t)
 
 def _fetch_sales_invoices_fallback(dc, t):
-    doc_cols = _TABLE_COLUMNS.get(t.get("documents", "").upper(), set())
-    has_ttc = "DO_TOTALTTC" in doc_cols
-    ttc_expr = "ISNULL(d.DO_TotalTTC, 0)" if has_ttc else "ISNULL(d.DO_TotalHT, 0) + ISNULL(d.DO_Taxe1, 0) + ISNULL(d.DO_Taxe2, 0) + ISNULL(d.DO_Taxe3, 0)"
-    tva_expr = "ISNULL(d.DO_TotalTTC - d.DO_TotalHT, 0)" if has_ttc else "ISNULL(d.DO_Taxe1, 0) + ISNULL(d.DO_Taxe2, 0) + ISNULL(d.DO_Taxe3, 0)"
+    ttc_expr = resolve_doc_field("montant_ttc") or "ISNULL(d.DO_TotalHT, 0)"
+    tva_expr = resolve_doc_field("montant_tva") or "0"
+    restant_expr = resolve_doc_field("montant_restant") or ttc_expr
     doc_types = sales_doc_types(dc)
-    credit_types = credit_doc_types(dc)
     types_in = ", ".join(str(t) for t in doc_types)
-    credit_in = ", ".join(str(t) for t in credit_types)
+    type_doc_case = credit_type_case("d")
 
     fallback_query = """
         SELECT TOP 500
@@ -249,7 +243,7 @@ def _fetch_sales_invoices_fallback(dc, t):
             ISNULL(d.DO_TotalHT, 0) AS montant_ht,
             {tva_expr} AS montant_tva,
             {ttc_expr} AS montant_ttc,
-            {ttc_expr} AS montant_restant,
+            {restant_expr} AS montant_restant,
             ISNULL(d.DO_Statut, 0) AS statut_code,
             CASE
                 WHEN d.DO_Statut = 0 THEN 'SAISI'
@@ -260,7 +254,7 @@ def _fetch_sales_invoices_fallback(dc, t):
                 ELSE 'SAISI'
             END AS statut,
             ISNULL(d.DO_Valide, 0) AS valide,
-            CASE WHEN d.DO_Type IN ({credit_in}) THEN 'avoir' ELSE 'vente' END AS type_doc,
+            {type_doc_case} AS type_doc,
             d.DO_Type AS do_type_raw,
             '' AS date_creation,
             '' AS date_modification,
@@ -271,7 +265,8 @@ def _fetch_sales_invoices_fallback(dc, t):
         WHERE d.DO_Domaine = {vd} AND d.DO_Type IN ({types_in})
         ORDER BY d.DO_Piece DESC
     """.format(tbl=quote_ident(t["documents"]), vd=dc["vente_domain"], types_in=types_in,
-               credit_in=credit_in, ttc_expr=ttc_expr, tva_expr=tva_expr)
+               type_doc_case=type_doc_case, ttc_expr=ttc_expr, tva_expr=tva_expr,
+               restant_expr=restant_expr)
 
     try:
         with get_cursor() as cur:
@@ -381,14 +376,14 @@ def fetch_purchase_invoices(updated_from=None, limit=None):
 
     doc_cols = _TABLE_COLUMNS.get(t["documents"].upper(), set())
 
-    has_ttc = "DO_TOTALTTC" in doc_cols
-    ttc_expr = "ISNULL(d.DO_TotalTTC, 0)" if has_ttc else "ISNULL(d.DO_TotalHT, 0) + ISNULL(d.DO_Taxe1, 0) + ISNULL(d.DO_Taxe2, 0) + ISNULL(d.DO_Taxe3, 0)"
-    tva_expr = "ISNULL(d.DO_TotalTTC - d.DO_TotalHT, 0)" if has_ttc else "ISNULL(d.DO_Taxe1, 0) + ISNULL(d.DO_Taxe2, 0) + ISNULL(d.DO_Taxe3, 0)"
+    ttc_expr = resolve_doc_field("montant_ttc") or "ISNULL(d.DO_TotalHT, 0)"
+    tva_expr = resolve_doc_field("montant_tva") or "0"
+    restant_expr = resolve_doc_field("montant_restant") or ttc_expr
 
     payment_select = "ISNULL(d.DO_ModeReglement, '') AS payment_method" if "DO_MODEREGLEMENT" in doc_cols else "'' AS payment_method"
     devise_select = "ISNULL(CAST(d.DO_Devise AS VARCHAR), '0') AS devise" if "DO_DEVISE" in doc_cols else "'0' AS devise"
     ref_select = "ISNULL(d.DO_Ref, '') AS reference" if "DO_REF" in doc_cols else "'' AS reference"
-    net_select = "ISNULL(d.DO_NetAPayer, {}) AS montant_restant".format(ttc_expr) if "DO_NETAPAYER" in doc_cols else "{} AS montant_restant".format(ttc_expr)
+    net_select = "{} AS montant_restant".format(restant_expr)
 
     if "CBMODIFICATION" in doc_cols:
         date_select = """ISNULL(TRY_CONVERT(VARCHAR(30), d.cbModification, 126), '') AS date_creation,
@@ -480,10 +475,9 @@ def fetch_purchase_invoices(updated_from=None, limit=None):
         return _fetch_purchase_invoices_fallback(dc, t)
 
 def _fetch_purchase_invoices_fallback(dc, t):
-    doc_cols = _TABLE_COLUMNS.get(t.get("documents", "").upper(), set())
-    has_ttc = "DO_TOTALTTC" in doc_cols
-    ttc_expr = "ISNULL(d.DO_TotalTTC, 0)" if has_ttc else "ISNULL(d.DO_TotalHT, 0) + ISNULL(d.DO_Taxe1, 0) + ISNULL(d.DO_Taxe2, 0) + ISNULL(d.DO_Taxe3, 0)"
-    tva_expr = "ISNULL(d.DO_TotalTTC - d.DO_TotalHT, 0)" if has_ttc else "ISNULL(d.DO_Taxe1, 0) + ISNULL(d.DO_Taxe2, 0) + ISNULL(d.DO_Taxe3, 0)"
+    ttc_expr = resolve_doc_field("montant_ttc") or "ISNULL(d.DO_TotalHT, 0)"
+    tva_expr = resolve_doc_field("montant_tva") or "0"
+    restant_expr = resolve_doc_field("montant_restant") or ttc_expr
 
     fallback_query = """
         SELECT TOP 500
@@ -504,7 +498,7 @@ def _fetch_purchase_invoices_fallback(dc, t):
             ISNULL(d.DO_TotalHT, 0) AS montant_ht,
             {tva_expr} AS montant_tva,
             {ttc_expr} AS montant_ttc,
-            {ttc_expr} AS montant_restant,
+            {restant_expr} AS montant_restant,
             ISNULL(d.DO_Statut, 0) AS statut_code,
             CASE
                 WHEN d.DO_Statut = 0 THEN 'SAISI'
@@ -520,7 +514,8 @@ def _fetch_purchase_invoices_fallback(dc, t):
         WHERE d.DO_Domaine = {ad}
         ORDER BY d.DO_Date DESC
     """.format(tbl=quote_ident(t["documents"]), ad=dc["achat_domain"],
-               at=dc["avoir_type"], ttc_expr=ttc_expr, tva_expr=tva_expr)
+               at=dc["avoir_type"], ttc_expr=ttc_expr, tva_expr=tva_expr,
+               restant_expr=restant_expr)
 
     try:
         with get_cursor() as cur:

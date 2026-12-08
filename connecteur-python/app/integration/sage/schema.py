@@ -283,6 +283,20 @@ def get_domain_config():
     parametrage Sage sans toucher au code.
     """
     config = dict(_DOMAIN_CONFIG)
+    # 1) Profil de schéma actif (profiles/*.yaml) : décrit la sémantique
+    #    réelle des types de pièces pour cette base.
+    try:
+        from app.integration.sage.profiles import profile_types
+        ptypes = profile_types()
+        for key, prof_key in (("facture_type", "facture"),
+                              ("avoir_type", "avoir"),
+                              ("retour_type", "retour")):
+            values = ptypes.get(prof_key) or []
+            if values:
+                config[key] = int(values[0])
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Profil Sage indisponible: %s", exc)
+    # 2) Surcharge historique config.json (dépréciée, prioritaire).
     try:
         from app.config.manager import get_config
         db_config = (get_config().get("db") or {})
@@ -326,6 +340,124 @@ def credit_doc_types(config=None):
     """Types de pieces qui sont des remboursements (creditNote SFEC)."""
     return _doc_types(config or get_domain_config(),
                       ("avoir_type", "retour_type"))
+
+
+def _doc_columns(table_key="documents"):
+    """Colonnes reelles (upper case) de la table logique demandee."""
+    t = get_table_map()
+    return _TABLE_COLUMNS.get(t.get(table_key, "").upper(), set())
+
+
+def resolve_doc_field(field, table_key="documents", alias="d", _stack=None):
+    """Construit l'expression SQL d'un champ calculé déclaré par le profil.
+
+    Les replis viennent de `profiles/*.yaml` (`documents.fields.<champ>`).
+    Chaque élément est résolu dans l'ordre et le premier satisfait par les
+    colonnes réelles l'emporte :
+
+      - ``COLONNE``      → ``ISNULL(alias.COLONNE, 0)`` si la colonne existe ;
+      - ``sum:A,B``      → somme des colonnes, si toutes existent ;
+      - ``sub:A,B``      → ``A - B``, si les deux existent ;
+      - ``@champ``       → expression d'un autre champ déjà résolu.
+
+    Retourne ``None`` si aucun repli n'est applicable (le champ n'existe pas
+    dans cette base).
+    """
+    from app.integration.sage.profiles import field_chain
+
+    chain = field_chain(field)
+    if not chain:
+        return None
+    cols = _doc_columns(table_key)
+    stack = set(_stack or ())
+    if field in stack:
+        logger.warning("Profil Sage: reference circulaire sur @%s", field)
+        return None
+    stack.add(field)
+    for item in chain:
+        expr = _resolve_fallback_item(item, table_key, alias, cols, stack)
+        if expr:
+            return expr
+    return None
+
+
+def _resolve_fallback_item(item, table_key, alias, cols, stack):
+    item = (item or "").strip()
+    if not item:
+        return None
+    if item.startswith("@"):
+        return resolve_doc_field(item[1:], table_key, alias, stack)
+    if item.startswith("sum:"):
+        names = [part.strip() for part in item[4:].split(",") if part.strip()]
+        if not names or any(name.upper() not in cols for name in names):
+            return None
+        return " + ".join(
+            "ISNULL({}.{}, 0)".format(alias, quote_ident(name)) for name in names)
+    if item.startswith("sub:"):
+        names = [part.strip() for part in item[4:].split(",") if part.strip()]
+        if len(names) != 2 or any(name.upper() not in cols for name in names):
+            return None
+        return "(ISNULL({}.{}, 0) - ISNULL({}.{}, 0))".format(
+            alias, quote_ident(names[0]), alias, quote_ident(names[1]))
+    if item.upper() in cols:
+        return "ISNULL({}.{}, 0)".format(alias, quote_ident(item))
+    return None
+
+
+def _credit_requires_negative():
+    """Le profil impose-t-il un montant négatif pour un avoir ?"""
+    try:
+        from app.integration.sage.profiles import profile_types
+        return bool(profile_types().get("credit_requires_negative"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def is_credit_document(doc_type, amount):
+    """Vrai si ce document est un avoir selon le profil actif.
+
+    - type hors `avoir_type` / `retour_type` → jamais un avoir ;
+    - `credit_requires_negative: true` → le montant doit aussi être négatif.
+    """
+    try:
+        doc_type = int(float(doc_type))
+    except (TypeError, ValueError):
+        return False
+    if doc_type not in credit_doc_types():
+        return False
+    if not _credit_requires_negative():
+        return True
+    try:
+        return float(amount or 0) < 0
+    except (TypeError, ValueError):
+        return False
+
+
+def credit_type_case(alias="d", positive_label="vente", credit_label="avoir"):
+    """CASE SQL classant un document en avoir (crédit) ou en vente.
+
+    Le type de pièce seul ne suffit pas toujours : chez FOMICO ``DO_Type=7``
+    sert aux factures comptabilisées, majoritairement positives. Quand le
+    profil déclare ``credit_requires_negative: true``, un avoir doit donc
+    cumuler le bon type **et** un montant HT négatif.
+    """
+    credit = credit_doc_types()
+    if not credit:
+        return "'{}'".format(positive_label)
+    types_in = ", ".join(str(item) for item in credit)
+    requires_negative = _credit_requires_negative()
+    if requires_negative:
+        return (
+            "CASE WHEN {a}.DO_Type IN ({types}) "
+            "AND ISNULL({a}.DO_TotalHT, 0) < 0 "
+            "THEN '{credit}' ELSE '{positive}' END"
+        ).format(a=alias, types=types_in,
+                 credit=credit_label, positive=positive_label)
+    return (
+        "CASE WHEN {a}.DO_Type IN ({types}) "
+        "THEN '{credit}' ELSE '{positive}' END"
+    ).format(a=alias, types=types_in,
+             credit=credit_label, positive=positive_label)
 
 def _get_tiers_col():
     """Detecte la colonne tiers dans F_DOCENTETE: CT_Num ou DO_Tiers."""

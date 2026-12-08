@@ -1,0 +1,13 @@
+{
+  "file": "002_GET_api_audit.json",
+  "endpoint": "sync_api.api_audit",
+  "methods": [
+    "GET"
+  ],
+  "path": "/api/audit",
+  "status_code": 200,
+  "content_type": "application/json",
+  "encoding": "text",
+  "body": "{\"entries\":[{\"action\":\"connexion.ok\",\"detail\":\"Connexion reussie\",\"id\":195,\"ip\":\"127.0.0.1\",\"ts\":\"2026-09-16 17:59:44\",\"utilisateur\":\"admin@example.com\"}]}\n",
+  "sha256": "340c85e8dd12f36a974d87097fa1e0177d57dfe2807803efa3262a11eebc56aa"
+}

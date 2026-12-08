@@ -1,0 +1,8 @@
+# Dépendances de développement (à installer EN PLUS de requirements.txt)
+# Installation Windows : .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+# Installation Linux   : .venv/bin/python -m pip install -r requirements-dev.txt
+pytest>=9.0
+pytest-json-report>=1.5
+pytest-cov>=5.0
+pip-audit>=2.7
+ruff>=0.9

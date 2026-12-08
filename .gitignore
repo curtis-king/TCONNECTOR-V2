@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Python
 __pycache__/
 *.py[cod]
@@ -33,3 +34,7 @@ data.zip
 # Artefacts de test
 connecteur-python/.coverage
 connecteur-python/htmlcov/
+
+# Nouveaux ajouts de la feature branch
+tests/perf/perf-results.jsonl
+perf.json

@@ -1,0 +1,46 @@
+# Socle portable des profils de schéma Sage 100.
+#
+# Ce fichier décrit le comportement HISTORIQUE du connecteur (base BIJOU) et
+# sert de base à tous les autres profils via `extends: sage_core`.
+#
+# Règles :
+#   - aucune requête SQL libre : uniquement des colonnes et des opérateurs
+#     de repli (`sum:`, `sub:`, `@champ`) ;
+#   - l'existence réelle d'une colonne est toujours vérifiée dans
+#     INFORMATION_SCHEMA ; une colonne absente fait passer au repli suivant ;
+#   - un profil enfant ne surcharge que ce qui diffère réellement.
+name: sage_core
+description: >-
+  Socle commun Sage 100 (comportement historique du connecteur, base BIJOU).
+
+documents:
+  types:
+    facture: [6]
+    avoir: [7]
+    retour: [8]
+    # false : le type de pièce suffit (comportement BIJOU).
+    # true  : un avoir doit en plus porter un montant négatif (FOMICO).
+    credit_requires_negative: false
+
+  fields:
+    # Montant TTC : colonne dédiée si elle existe, sinon HT + taxes.
+    montant_ttc:
+      fallback:
+        - DO_TotalTTC
+        - "sum:DO_TotalHT,DO_Taxe1,DO_Taxe2,DO_Taxe3"
+    # TVA : écart TTC-HT quand TTC est stocké, sinon somme des taxes.
+    montant_tva:
+      fallback:
+        - "sub:DO_TotalTTC,DO_TotalHT"
+        - "sum:DO_Taxe1,DO_Taxe2,DO_Taxe3"
+    # Reste à payer : colonne dédiée si elle existe, sinon le TTC.
+    montant_restant:
+      fallback:
+        - DO_NetAPayer
+        - "@montant_ttc"
+
+third_party:
+  # Colonnes obligatoires à l'INSERT F_COMPTET (vide dans le socle).
+  required_defaults: {}
+  # Longueurs de repli quand la métadonnée SQL n'est pas exploitable.
+  max_lengths: {}
